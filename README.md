@@ -20,6 +20,7 @@ https://github.com/qsxazcv/MoviePilot-Plugins
 | --- | --- | --- | --- | --- |
 | 插件更新管理 | `PluginAutoUpdate` | 工具 | `3.1.5` | 监测已安装插件，推送更新提醒，可配置自动更新。 |
 | 爱奇艺探索 | `IqiyiDiscover` | 探索 | `2.2.1` | 让 MoviePilot 探索支持爱奇艺视频的数据浏览。 |
+| 优酷探索 | `YoukuDiscover` | 探索 | `1.9.1` | 让 MoviePilot 探索支持优酷剧集、电影、动漫、综艺等分类浏览与筛选，支持真翻页取更多内容。 |
 | 微云Cookie助手 | `weiyuncookie` | 工具 | `1.2.8` | 扫码登录 QQ/微信微云，一键提取 Cookie，支持有效性检测、隐藏展示和同步到 OpenList。 |
 | ikuai-cli助手 | `IkuaiAssistant` | 工具 | `2.1.6` | iKuai 路由器命令行工具 — 在终端管理网络、用户、VPN、防火墙等。 |
 | MediaWarp | `MediaWarp` | 工具 | `2.0.7` | Emby/Jellyfin 中间件：优化 Strm 播放、自定义前端样式与客户端。基于 DDSRem 作者版本维护。 |
@@ -47,6 +48,16 @@ https://github.com/qsxazcv/MoviePilot-Plugins
 - 适配爱奇艺官方片库筛选与媒体转换逻辑。
 - 修复部分频道返回非标准媒体类型导致的类型标签和详情展示问题。
 - V3 适配：`plugins.v3` + `package.v3.json`，识别身份走官方 `MediaSource.Iqiyi`（`media_source` / `media_id`），并支持订阅跨源转换（`MediaRecognizeConvert`）。
+
+### 优酷探索
+
+适合希望在 MoviePilot 探索页直接浏览优酷内容库的用户。
+
+- 让 MoviePilot 探索支持优酷剧集、电影、动漫、综艺等分类浏览与筛选。
+- 覆盖全部、电视剧、电影、综艺、动漫、少儿、纪录片、人文、体育、游戏等分类，筛选条与优酷 App 对齐。
+- 支持真正的 pageNo 翻页：首屏用 `nodeKey=ALL_ALL`，后续页用 `nodeKey=ALL` 并携带网页端 session，自动跨过运营位稀疏页并做 id 去重。
+- 识别身份走插件来源 `youku`（`media_source` / `media_id`），并支持订阅跨源转换（`MediaRecognizeConvert`）：探索页卡片的订阅红心、订阅查询与订阅搜索都能复用 TMDB 主身份。
+- V3 适配：`plugins.v3` + `package.v3.json`（`system_version >=3.0.0`）。
 
 ### 微云Cookie助手
 
@@ -117,6 +128,13 @@ https://github.com/qsxazcv/MoviePilot-Plugins
 - `2.1.0`：适配 V3 SDK 导入规范：插件内部导入全面迁移至 `app.sdk` 体系（`app.sdk.config` / `app.sdk.events` / `app.sdk.logging` / `app.sdk.media` / `app.sdk.network`），去除对旧版兼容层的依赖。
 - `2.0.0`：V3 代际迁移版（`plugins.v3` + `package.v3.json`，`system_version >=3.0.0`）：官方 v3 分支已收编爱奇艺来源（`MediaSource.Iqiyi='iqiyidiscover'`，issue #6288 已修复）；识别签名改为 `media_source` / `media_id`（`resolve_media_identity` 归一化 + 非爱奇艺来源拒绝，旧 `source` / `mediaid` 参数由 kwargs 兜底兼容）；MediaInfo 身份统一为 `MediaSource.Iqiyi` 枚举 + `albumId`；`DiscoverSource` 显式注册 `MediaSource.Iqiyi`；新增 `MediaRecognizeConvert` 事件将爱奇艺身份转换为 TMDB 主身份，订阅搜索可跨源搜站点资源；版本按官方规则跃迁 `1.0.45 → 2.0.0`。
 - `1.0.45`：v3 兼容改造：识别方法 `recognize_media` / `async_recognize_media` 签名双参数兼容——新增 `media_source` / `media_id`（v3 分支 MediaChain 传参）并保留 `source` / `mediaid`（当前中间态传参），内部归一化后统一识别；配合官方 v3 分支收编 `iqiyi` / `iqiyidiscover`（`MediaSource.Iqiyi`），同一份代码跨中间态与 v3 分支可用。
+
+### `YoukuDiscover`
+
+- `1.9.1`：补上订阅跨源身份转换（`MediaRecognizeConvert`）。宿主的跨源投影规则不含优酷，此前探索页卡片的订阅红心始终判定为未订阅；现在插件按身份缓存中的节目名回填 TMDB 主身份，红心可以正确点亮，订阅查询与订阅搜索也能复用 TMDB 身份。同时把频道类型写入节目身份缓存，减少无类型识别的偏差。
+- `1.9.0`：翻页改为真正的 pageNo 翻页。首屏仍用 `nodeKey=ALL_ALL`，从第 2 页起改用 `nodeKey=ALL` 并携带网页端埋点 session（其中 `category` 必须与当前分类一致，缺这个字段接口会返回 0 条）。保留 id 去重与连续空页兜底，并自动跨过第 4～8 页只给几条运营位的稀疏页。
+- `1.8.0`：翻页不再限制深度，切片池扩展为地区、类型标签、年份、资费、状态、剧场、排序及其交叉组合；本页无产出时继续往后扫，翻到切片用尽为止。
+- `1.0.0`：初始版本，接入优酷筛选页数据列表，支持剧集、电影、动漫、综艺、少儿、纪录片、人文、体育、游戏分类及地区、类型、年份、资费、状态、排序筛选。
 
 ### `weiyuncookie`
 - `1.2.8`：详情页重排。①「近期结果」与「Cookie 管理」重复内容合并为统一的「运行记录」，同一信息只出现一次；② 二维码未生成时不再占 198px 空白，改为紧凑入口，并在左栏补充「启动扫码 → 扫码登录 → 自动保存」三步引导；③ 左右两栏强制并排等高，修复列被上游样式覆盖成 block 导致上下堆叠的问题；④ 状态值长文本单行省略，悬停可看全文，避免撑歪卡片；⑤ 启动扫码与复制 Cookie 提到顶部状态条，主次按钮分级；⑥ 页面底部补充随状态变化的操作提示。
