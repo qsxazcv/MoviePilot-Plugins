@@ -1,0 +1,6 @@
+[project]
+name = "moviepilot-plugin-youkudiscover"
+dynamic = ["version"]
+requires-python = ">=3.12"
+dependencies = [
+]

@@ -313,8 +313,8 @@ class YoukuDiscover(_PluginBase):
         "https://img.alicdn.com/imgextra/i2/O1CN01BeAcgL1ywY0G5nSn8_"
         "!!6000000006643-2-tps-195-195.png"
     )
-    plugin_version = "1.9.1"
-    plugin_author = "local"
+    plugin_version = "1.9.2"
+    plugin_author = "qsxazcv"
     plugin_config_prefix = "youkudiscover_"
     plugin_order = 98
     auth_level = 1
