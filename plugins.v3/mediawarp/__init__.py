@@ -8,6 +8,7 @@ import threading
 from typing import Any, List, Dict, Tuple
 from pathlib import Path
 from datetime import datetime, timedelta
+from urllib.parse import urlsplit, urlunsplit
 
 import pytz
 import psutil
@@ -22,6 +23,65 @@ from app.sdk.services import MediaServerHelper
 from app.plugins import _PluginBase
 
 
+def _normalize_media_url(value: Any) -> str:
+    """
+    规范化媒体地址：补全协议、去尾部斜杠并校验 http(s) 与主机。
+
+    :param value: 原始地址
+    :return: 规范化地址；非法或空值返回空字符串
+    """
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    if "://" not in text:
+        text = f"http://{text}"
+    try:
+        parsed = urlsplit(text)
+        _ = parsed.port
+    except ValueError:
+        return ""
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname:
+        return ""
+    if parsed.username is not None or parsed.password is not None:
+        return ""
+    path = parsed.path.rstrip("/")
+    return urlunsplit((parsed.scheme, parsed.netloc, path, "", ""))
+
+
+def _derive_fntv_addr(host: Any = None, play_host: Any = None) -> str:
+    """
+    从 MoviePilot 飞牛影视配置推导 MediaWarp FNTV 上游地址。
+
+    MoviePilot 的 host 通常是飞牛影视 API 根（如 http://nas:5666/v），
+    而 MediaWarp 反代需要飞牛影视前端服务（默认端口 8005，不是 5666）。
+
+    :param host: MoviePilot 飞牛影视配置的 host
+    :param play_host: MoviePilot 飞牛影视配置的 play_host（优先）
+    :return: 推导出的地址；无法推导返回空字符串
+    """
+    play_addr = _normalize_media_url(play_host)
+    if play_addr:
+        return play_addr
+    base = _normalize_media_url(host)
+    if not base:
+        return ""
+    parsed = urlsplit(base)
+    path = parsed.path.rstrip("/")
+    if path.lower().endswith("/v"):
+        path = path[:-2].rstrip("/")
+    netloc = parsed.netloc
+    try:
+        port = parsed.port
+    except ValueError:
+        return ""
+    if port in (5666, 5667):
+        hostname = parsed.hostname or ""
+        if ":" in hostname:
+            hostname = f"[{hostname}]"
+        netloc = f"{hostname}:8005"
+    return urlunsplit((parsed.scheme, netloc, path, "", "")).rstrip("/")
+
+
 class MediaWarp(_PluginBase):
     """
     Emby/Jellyfin 中间件：优化 Strm 播放、自定义前端样式、允许访问客户端控制、脚本注入
@@ -30,11 +90,11 @@ class MediaWarp(_PluginBase):
     # 插件名称
     plugin_name = "MediaWarp"
     # 插件描述
-    plugin_desc = "EmbyServer/Jellyfin 中间件：优化播放 Strm 文件、自定义前端样式、自定义允许访问客户端、嵌入脚本。"
+    plugin_desc = "EmbyServer/Jellyfin/飞牛影视 中间件：优化播放 Strm 文件、自定义前端样式、自定义允许访问客户端、嵌入脚本。"
     # 插件图标
     plugin_icon = "https://raw.githubusercontent.com/jxxghp/MoviePilot-Plugins/refs/heads/main/icons/cloud.png"
     # 插件版本
-    plugin_version = "2.0.8"
+    plugin_version = "2.0.9"
     # 插件作者
     plugin_author = "DDSRem"
     # 作者主页
@@ -52,6 +112,7 @@ class MediaWarp(_PluginBase):
     _emby_server = None
     _emby_host = None
     _emby_apikey = None
+    _fntv_addr = ""
     # 私有属性
     process = None
     _enabled = False
@@ -126,6 +187,7 @@ class MediaWarp(_PluginBase):
             self._port = config.get("port")
             self._media_strm_path = config.get("media_strm_path")
             self._mediaservers = config.get("mediaservers") or []
+            self._fntv_addr = str(config.get("fntv_addr") or "").strip()
             self._crx = config.get("crx")
             self._actor_plus = config.get("actor_plus")
             self._fanart_show = config.get("fanart_show")
@@ -171,20 +233,42 @@ class MediaWarp(_PluginBase):
             if self._mediaservers:
                 self._mediaserver = [self._mediaservers[0]]
 
-        # 获取媒体服务信息
-        if self._mediaserver:
+        # 获取媒体服务信息：手动飞牛地址优先，其次按所选媒体服务器类型推导
+        self._emby_server = None
+        self._emby_host = None
+        self._emby_apikey = None
+        fntv_addr = _normalize_media_url(self._fntv_addr)
+        if self._fntv_addr and not fntv_addr:
+            logger.warning("飞牛影视地址格式无效，已忽略手动覆盖地址")
+        if fntv_addr:
+            self._emby_server = "trimemedia"
+            self._emby_host = fntv_addr
+            self._emby_apikey = ""
+        elif self._mediaserver:
             emby_servers = self._mediaserver_helper.get_services(
                 name_filters=self._mediaserver
             )
 
             for _, emby_server in emby_servers.items():
-                self._emby_server = emby_server.type
-                self._emby_apikey = emby_server.config.config.get("apikey")
-                self._emby_host = emby_server.config.config.get("host")
-                if self._emby_host.endswith("/"):
-                    self._emby_host = self._emby_host.rstrip("/")
-                if not self._emby_host.startswith("http"):
-                    self._emby_host = "http://" + self._emby_host
+                server_type = str(emby_server.type or "").strip().lower()
+                server_config = emby_server.config.config or {}
+                if server_type == "trimemedia":
+                    derived_host = _derive_fntv_addr(
+                        host=server_config.get("host"),
+                        play_host=server_config.get("play_host"),
+                    )
+                    if derived_host:
+                        self._emby_server = "trimemedia"
+                        self._emby_host = derived_host
+                        self._emby_apikey = ""
+                        logger.info(f"已根据 MoviePilot 飞牛影视配置推导 MediaWarp 地址：{derived_host}")
+                    else:
+                        logger.warning("无法从 MoviePilot 飞牛影视配置推导地址，请在插件中手动填写飞牛影视地址")
+                    continue
+                self._emby_server = server_type
+                self._emby_apikey = server_config.get("apikey")
+                host = server_config.get("host")
+                self._emby_host = _normalize_media_url(host) or host
 
         self.stop_service()
 
@@ -214,6 +298,7 @@ class MediaWarp(_PluginBase):
                 "port": self._port,
                 "media_strm_path": self._media_strm_path,
                 "mediaservers": self._mediaservers,
+                "fntv_addr": self._fntv_addr,
                 "crx": self._crx,
                 "actor_plus": self._actor_plus,
                 "fanart_show": self._fanart_show,
@@ -585,16 +670,40 @@ class MediaWarp(_PluginBase):
                                                                 for config in (
                                                                     self._mediaserver_helper.get_configs().values()
                                                                 )
-                                                                if config.type == "emby"
-                                                                or config.type
-                                                                == "jellyfin"
+                                                                if str(config.type or "").lower()
+                                                                in (
+                                                                    "emby",
+                                                                    "jellyfin",
+                                                                    "trimemedia",
+                                                                )
                                                             ],
-                                                            "hint": "同时只能选择一个",
+                                                            "hint": "同时只能选择一个；支持 Emby / Jellyfin / 飞牛影视",
                                                             "persistent-hint": True,
                                                         },
                                                     }
                                                 ],
                                             },
+                                        ],
+                                    },
+                                    {
+                                        "component": "VRow",
+                                        "content": [
+                                            {
+                                                "component": "VCol",
+                                                "props": {"cols": 12, "md": 8},
+                                                "content": [
+                                                    {
+                                                        "component": "VTextField",
+                                                        "props": {
+                                                            "model": "fntv_addr",
+                                                            "label": "飞牛影视地址（可选覆盖）",
+                                                            "hint": "仅飞牛影视(FNTV)使用：留空则按所选飞牛配置自动推导（默认端口 8005，不是 5666）；推导不对时填如 http://192.168.5.100:8005；FNTV 下 CRX美化/头像过滤/同人图/外置播放器/字幕SRT2ASS 不生效",
+                                                            "persistent-hint": True,
+                                                            "clearable": True,
+                                                        },
+                                                    }
+                                                ],
+                                            }
                                         ],
                                     },
                                 ],
@@ -845,6 +954,7 @@ class MediaWarp(_PluginBase):
             "port": "",
             "media_strm_path": "",
             "mediaservers": [],
+            "fntv_addr": "",
             "crx": False,
             "actor_plus": False,
             "fanart_show": False,
@@ -904,11 +1014,17 @@ class MediaWarp(_PluginBase):
             "port": int(self._port or 9000),
             "log.access.file": True,
             "log.access.console": False,
-            "server.type": "Jellyfin"
-            if self._emby_server == "jellyfin"
-            else "Emby",
+            "server.type": "FNTV"
+            if str(self._emby_server or "").lower() in ("trimemedia", "fntv")
+            else (
+                "Jellyfin"
+                if str(self._emby_server or "").lower() == "jellyfin"
+                else "Emby"
+            ),
             "server.addr": self._emby_host,
-            "server.auth": self._emby_apikey,
+            "server.auth": ""
+            if str(self._emby_server or "").lower() in ("trimemedia", "fntv")
+            else self._emby_apikey,
             # web.enable：Web 前端注入总开关，改由各子开关 any 计算（参照
             # redwebsite/MoviePilot-Plugins 的处理方式），不再无条件写死 True。
             # 全部子开关关闭时自动为 False，与界面上的开关状态保持一致。
@@ -1189,8 +1305,26 @@ class MediaWarp(_PluginBase):
         """
         try:
             scheduler_sdk.remove_plugin_once_job(self.__class__.__name__, "start_service")
-            if self.process:
-                if self.process.is_running():
-                    self.process.terminate()
         except Exception as e:
             logger.error(f"退出插件失败：{e}")
+        try:
+            if self.process and self.process.is_running():
+                self.process.terminate()
+        except Exception as e:
+            logger.warning(f"终止 MediaWarp 进程失败：{e}")
+        try:
+            target = str(self.__mediawarp_path)
+            for proc in psutil.process_iter(["pid", "cmdline", "status"]):
+                try:
+                    if (
+                        proc.pid == os.getpid()
+                        or proc.info.get("status") == psutil.STATUS_ZOMBIE
+                    ):
+                        continue
+                    cmdline = proc.info.get("cmdline") or []
+                    if cmdline and cmdline[0] == target:
+                        proc.terminate()
+                except (psutil.NoSuchProcess, psutil.AccessDenied):
+                    continue
+        except Exception as e:
+            logger.warning(f"清理残留 MediaWarp 进程失败：{e}")
