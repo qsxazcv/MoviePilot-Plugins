@@ -1,0 +1,72 @@
+port: 9000                                  # MediaWarp 监听端口（必须为整数）
+
+server:                                     # 媒体服务器相关设置
+  type: Emby                                # 媒体服务器类型（可选选项：Emby、Jellyfin、FNTV）
+  addr: http://192.168.1.100:8096           # 媒体服务器地址
+  auth: your-emby-api-key                   # 媒体服务器认证方式
+
+log:                                        # 日志设定
+  access:                                   # 访问日志设定
+    console: False                          # 是否将访问日志文件输出到终端中
+    file: True                              # 是否将访问日志文件记录到文件中
+  service:                                  # 服务日志设定
+    console: True                           # 是否将服务日志文件输出到终端中
+    file: True                              # 是否将服务日志文件记录到文件中
+
+cache:                                      # 缓存相关设置
+  enable: False                             # 是否启用 HTTPStrm 重定向内存缓存
+  http_strm:
+    ttl: 1m                                 # 重定向缓存有效期（当启用 http_strm 中的 final_url 配置项时才生效）
+  alist_api:
+    ttl: 10m                                # Alist API 缓存有效期
+  image:
+    ttl: 0m                                 # 图片缓存有效期
+  subtitle:
+    ttl: 2h                                 # 字幕缓存有效期
+
+web:                                        # Web 页面修改相关设置
+  enable: True                              # 总开关
+  custom: False                             # 是否加载自定义静态资源
+  index: False                              # 是否从 custom 目录读取 index.html 文件
+  head: |                                   # 是否添加自定义字段到 index.html 的头部中
+    <script src="/MediaWarp/custom/emby-front-end-mod/actor-plus.js"></script>
+  robots: ""                                # 自定义 robots.txt，若为空表示不修改
+  crx: False                                # crx 美化
+  actor_plus: False                         # 过滤没有头像的演员和制作人员
+  fanart_show: False                        # 显示同人图（fanart 图）
+  external_player_url: False                # 是否开启外置播放器（仅 Emby）
+  danmaku: False                            # Web 弹幕
+  video_together: False                     # 共同观影
+
+client:                                     # 客户端过滤器
+  enable: False                             # 是否启用客户端过滤器
+  mode: BlackList                           # WhileList / BlackList
+  list:                                     # 名单列表
+    - Fileball
+    - Infuse
+
+http_strm:                                  # HTTPStrm 相关配置（Strm 文件内容是标准 HTTP URL）
+  enable: True                              # 是否开启 HttpStrm 重定向
+  proxy: False                              # 是否允许流量经过媒体服务器（true: 允许串流、转码行为；false: 仅支持直接播放）
+  final_url: True                           # 对 URL 进行重定向判断，找到非重定向地址再重定向给客户端
+  compatibility_mode: True                  # 兼容模式，开启后将使用更兼容但效率较低的方式获取最终 URL
+  prefix_list:                              # 媒体服务器中 Strm 文件的前缀
+    - /media/strm
+
+alist_strm:                                 # AlistStrm 相关配置（Strm 文件内容是 Alist 上文件的路径）
+  enable: False                             # 是否启用 AlistStrm 重定向
+  proxy: False                              # 是否允许流量经过媒体服务器
+  raw_url: False                            # false: 响应 Alist 服务器的直链；true: 直接响应 Alist 上游真实链接
+  list:                                     # Alist 服务配置列表
+    - addr: http://192.168.1.100:5244       # Alist 服务器地址
+      username: admin                       # Alist 服务器账号
+      password: adminadmin                  # Alist 服务器密码
+      prefix_list:                          # 媒体服务器中 Strm 文件的前缀
+        - /media/strm/MyAlist
+
+subtitle:                                   # 字体相关设置（仅 Emby 支持）
+  enable: True                              # 启用
+  srt2ass: False                            # SRT 字幕转 ASS 字幕
+  ass_style:                                # SRT 字幕转 ASS 字幕使用的样式
+    - "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding"
+    - "Style: Default,楷体,20,&H03FFFFFF,&H00FFFFFF,&H00000000,&H02000000,-1,0,0,0,100,100,0,0,1,1,0,2,10,10,10,1"

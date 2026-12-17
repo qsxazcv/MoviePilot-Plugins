@@ -21,9 +21,11 @@ EmbyServer / Jellyfin 中间件插件：优化播放 Strm 文件、自定义前�
 ## V3 适配说明
 
 - 目录：`plugins.v3/mediawarp/` + `package.v3.json`（`system_version >=3.0.0`）。
-- 插件版本 `2.0.0` 对应官方 `1.0.7` 的 V3 代际迁移版（主版本跃迁），二进制升级至上游 `AkimioJR/MediaWarp` **v0.2.4**。
+- 插件版本 `2.0.0` 对应官方 `1.0.7` 的 V3 代际迁移版（主版本跃迁）；`2.0.8` 二进制升级至上游 MediaWarp **v0.2.6**。
 - 内部导入已迁移至 `app.sdk` 体系（`app.sdk.config` / `app.sdk.services` / `app.sdk.logging`）。
-- 配置文件字段已从旧版大写驼峰迁移到 v0.2.4 的小写下划线格式（`port` / `server.*` / `web.*` / `http_strm.*` / `subtitle.*`）。
+- 配置文件字段已从旧版大写驼峰迁移到 v0.2.6 的小写下划线格式（`port` / `server.*` / `web.*` / `http_strm.*` / `subtitle.*`）；缓存有效期在 v0.2.6 起为嵌套字段 `cache.http_strm.ttl`、`cache.alist_api.ttl`、`cache.image.ttl`、`cache.subtitle.ttl`（旧平铺字段会自动清理）。
+- 上游 GitHub 仓库已不可用，二进制改为从 Docker Hub 镜像 `akimio/mediawarp:v0.2.6` 镜像层提取；首次安装的配置由内置 `config.yaml.example` 生成。
+- 服务启动使用 MoviePilot 宿主调度器延迟 2 秒拉起，宿主调度器未就绪时回退本地线程兜底。
 
 ## 依赖
 
@@ -33,4 +35,5 @@ EmbyServer / Jellyfin 中间件插件：优化播放 Strm 文件、自定义前�
 
 - 插件会在数据目录下载 MediaWarp 二进制并常驻运行，请确保监听端口未被占用。
 - 若 STRM 内容使用内网地址而需要外网播放，请确认 `http_strm` 的跟链/兼容模式配置符合你的场景。
+- 首次安装或升级二进制时插件会访问 Docker Hub；网络不通时请手动将 `MediaWarp` 二进制放到插件数据目录。
 - 修改插件配置后建议重载插件，使生成 `config.yaml` 与进程重启生效。

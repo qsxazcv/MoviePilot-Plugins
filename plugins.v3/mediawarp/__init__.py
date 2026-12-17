@@ -34,7 +34,7 @@ class MediaWarp(_PluginBase):
     # 插件图标
     plugin_icon = "https://raw.githubusercontent.com/jxxghp/MoviePilot-Plugins/refs/heads/main/icons/cloud.png"
     # 插件版本
-    plugin_version = "2.0.7"
+    plugin_version = "2.0.8"
     # 插件作者
     plugin_author = "DDSRem"
     # 作者主页
@@ -106,8 +106,8 @@ class MediaWarp(_PluginBase):
         self.__logs_dir = settings.PLUGIN_DATA_PATH / class_name / "logs"
         # 配置文件名
         self.__config_filename = "config.yaml"
-        # 二级制文件版本（上游 AkimioJR/MediaWarp 最新正式版）
-        self.__mediawarp_version = "0.2.4"
+        # 二级制文件版本（上游 MediaWarp 最新正式版）
+        self.__mediawarp_version = "0.2.6"
         self.__mediawarp_version_path = (
             settings.PLUGIN_DATA_PATH / class_name / "version.txt"
         )
@@ -951,10 +951,11 @@ class MediaWarp(_PluginBase):
             "cache.enable": bool(self._cache_enable),
             # cache.*_ttl：各类缓存有效期（Go duration 字串），由插件表单的
             # 四个输入框控制；已在 __pick_duration 校验过格式，非法值不会写到这里。
-            "cache.http_strm_ttl": self._cache_http_strm_ttl,
-            "cache.alist_api_ttl": self._cache_alist_api_ttl,
-            "cache.image_ttl": self._cache_image_ttl,
-            "cache.subtitle_ttl": self._cache_subtitle_ttl,
+            # v0.2.6 起缓存有效期改为嵌套字段（旧的平铺 cache.*_ttl 已弃用）
+            "cache.http_strm.ttl": self._cache_http_strm_ttl,
+            "cache.alist_api.ttl": self._cache_alist_api_ttl,
+            "cache.image.ttl": self._cache_image_ttl,
+            "cache.subtitle.ttl": self._cache_subtitle_ttl,
             # http_strm.compatibility_mode：由插件表单「兼容模式」开关控制，
             # 默认 True。公开线上播放需要开启：关闭时 getFinalURL 用 HEAD
             # 请求，P115StrmHelper 的 /redirect 端点只允许 GET 会返回 405，
@@ -1020,84 +1021,167 @@ class MediaWarp(_PluginBase):
                 current = current.setdefault(k, {})
             current[keys[-1]] = value
 
+        # 清理 v0.2.6 已弃用的平铺缓存字段，避免每次启动都产生弃用告警
+        cache = config.get("cache")
+        if cache is not None:
+            for legacy_key in (
+                "http_strm_ttl",
+                "alist_api_ttl",
+                "image_ttl",
+                "subtitle_ttl",
+            ):
+                if legacy_key in cache:
+                    del cache[legacy_key]
+
         with open(config_path, "w", encoding="utf-8") as file:
             yaml.dump(config, file)
 
     def __get_download_url(self):
         """
-        获取下载链接
+        获取二进制来源
         """
-        base_url = (
-            "https://github.com/AkimioJR/MediaWarp/releases/"
-            "download/v{version}/MediaWarp_{version}_{os}_{arch}.tar.gz"
+        return (
+            f"docker.io/{self.__get_docker_repository()}:v{self.__mediawarp_version}"
         )
 
-        machine = platform.machine().lower()
-        if machine == "arm64" or machine == "aarch64":
-            arch = "arm64"
-        else:
-            arch = "amd64"
-
-        system = platform.system().lower()
-        if system == "darwin":
-            os_name = "darwin"
-        else:
-            os_name = "linux"
-
-        return base_url.format(arch=arch, version=self.__mediawarp_version, os=os_name)
+    def __get_docker_repository(self):
+        """
+        获取 MediaWarp 镜像仓库（上游 GitHub Release 已不可用，改从 Docker Hub 提取）
+        """
+        return "akimio/mediawarp"
 
     def __download_and_extract(self):
         """
-        下载并解压
+        从 Docker Hub 镜像提取 MediaWarp 二进制
         """
-        url = self.__get_download_url()
+        repository = self.__get_docker_repository()
+        tag = f"v{self.__mediawarp_version}"
         temp_dir = tempfile.mkdtemp()
-        temp_file = os.path.join(temp_dir, "MediaWarp.tar.gz")
 
         try:
             Path(self.__config_path).mkdir(parents=True, exist_ok=True)
 
-            logger.info(f"正在下载: {url}")
-            response = requests.get(url, stream=True, proxies=settings.PROXY)
-            response.raise_for_status()
+            logger.info(f"正在下载: {self.__get_download_url()}")
+            token_response = requests.get(
+                "https://auth.docker.io/token",
+                params={
+                    "service": "registry.docker.io",
+                    "scope": f"repository:{repository}:pull",
+                },
+                proxies=settings.PROXY,
+                timeout=30,
+            )
+            token_response.raise_for_status()
+            token = token_response.json().get("token")
+            if not token:
+                raise RuntimeError("获取 Docker Hub 访问令牌失败")
 
-            with open(temp_file, "wb") as f:
-                for chunk in response.iter_content(chunk_size=8192):
-                    f.write(chunk)
-
-            logger.info("正在解压文件...")
-            with tarfile.open(temp_file, "r:gz") as tar:
-                mediawarp_member = [
-                    m for m in tar.getmembers() if m.name.endswith("MediaWarp")
-                ]
-                if mediawarp_member:
-                    tar.extract(member=mediawarp_member[0], path=temp_dir)
-                    extracted_path = Path(temp_dir) / mediawarp_member[0].name
-                    extracted_path.chmod(0o755)
-                    shutil.copy2(extracted_path, Path(self.__mediawarp_path))
-
-                config_target = Path(self.__config_path / self.__config_filename)
-                if not config_target.exists():
-                    config_example_member = [
-                        m
-                        for m in tar.getmembers()
-                        if m.name.endswith("config.yaml.example")
+            headers = {
+                "Authorization": f"Bearer {token}",
+                "Accept": ", ".join(
+                    [
+                        "application/vnd.oci.image.index.v1+json",
+                        "application/vnd.docker.distribution.manifest.list.v2+json",
+                        "application/vnd.oci.image.manifest.v1+json",
+                        "application/vnd.docker.distribution.manifest.v2+json",
                     ]
-                    if config_example_member:
-                        tar.extract(member=config_example_member[0], path=temp_dir)
-                        extracted_config = (
-                            Path(temp_dir) / config_example_member[0].name
-                        )
-                        shutil.copy2(extracted_config, config_target)
-                        logger.info(f"示例配置文件已保存到 {config_target}")
+                ),
+            }
+            base_url = f"https://registry-1.docker.io/v2/{repository}"
+
+            def fetch_manifest(reference: str):
+                response = requests.get(
+                    f"{base_url}/manifests/{reference}",
+                    headers=headers,
+                    proxies=settings.PROXY,
+                    timeout=60,
+                )
+                response.raise_for_status()
+                return response.json()
+
+            manifest = fetch_manifest(tag)
+            if "manifests" in manifest:
+                machine = platform.machine().lower()
+                if machine in ("arm64", "aarch64"):
+                    architecture = "arm64"
+                else:
+                    architecture = "amd64"
+                digest = None
+                for item in manifest.get("manifests", []):
+                    platform_info = item.get("platform") or {}
+                    if (
+                        platform_info.get("os") == "linux"
+                        and platform_info.get("architecture") == architecture
+                    ):
+                        digest = item.get("digest")
+                        break
+                if not digest:
+                    raise RuntimeError(
+                        f"Docker 镜像中未找到 linux/{architecture} 平台清单"
+                    )
+                manifest = fetch_manifest(digest)
+
+            logger.info("正在从镜像层提取 MediaWarp 二进制...")
+            extracted = False
+            layer_file = os.path.join(temp_dir, "layer.tar.gz")
+            for layer in manifest.get("layers", []):
+                digest = layer.get("digest")
+                if not digest:
+                    continue
+                response = requests.get(
+                    f"{base_url}/blobs/{digest}",
+                    headers=headers,
+                    proxies=settings.PROXY,
+                    stream=True,
+                    timeout=120,
+                )
+                response.raise_for_status()
+                with open(layer_file, "wb") as f:
+                    for chunk in response.iter_content(chunk_size=8192):
+                        if chunk:
+                            f.write(chunk)
+                try:
+                    with tarfile.open(layer_file, "r:*") as tar:
+                        candidates = [
+                            m
+                            for m in tar.getmembers()
+                            if m.isfile() and m.name.rsplit("/", 1)[-1] == "MediaWarp"
+                        ]
+                        if not candidates:
+                            continue
+                        source = tar.extractfile(candidates[0])
+                        if source is None:
+                            continue
+                        with open(self.__mediawarp_path, "wb") as f:
+                            shutil.copyfileobj(source, f)
+                        Path(self.__mediawarp_path).chmod(0o755)
+                        extracted = True
+                        break
+                except (tarfile.TarError, OSError):
+                    continue
+                finally:
+                    if os.path.exists(layer_file):
+                        os.remove(layer_file)
+
+            if not extracted:
+                raise RuntimeError("Docker 镜像层中未找到 MediaWarp 二进制")
+
+            config_target = Path(self.__config_path / self.__config_filename)
+            if not config_target.exists():
+                bundled_config = Path(__file__).with_name("config.yaml.example")
+                if bundled_config.exists():
+                    shutil.copy2(bundled_config, config_target)
+                    logger.info(f"示例配置文件已保存到 {config_target}")
+                else:
+                    logger.warning("未找到内置示例配置文件 config.yaml.example")
 
             with open(self.__mediawarp_version_path, "w", encoding="utf-8") as f:
                 f.write(self.__mediawarp_version)
             logger.info(f"安装完成！MediaWarp 已安装到 {self.__mediawarp_path}")
         except Exception as e:
-            logger.info(f"发生错误: {e}")
+            logger.error(f"下载或解压 MediaWarp 失败: {e}")
         finally:
-            shutil.rmtree(temp_dir)
+            shutil.rmtree(temp_dir, ignore_errors=True)
 
     def stop_service(self):
         """

@@ -23,7 +23,7 @@ https://github.com/qsxazcv/MoviePilot-Plugins
 | 优酷探索 | `YoukuDiscover` | 探索 | `1.9.2` | 让 MoviePilot 探索支持优酷剧集、电影、动漫、综艺等分类浏览与筛选，支持真翻页取更多内容。 |
 | 微云Cookie助手 | `weiyuncookie` | 工具 | `1.2.8` | 扫码登录 QQ/微信微云，一键提取 Cookie，支持有效性检测、隐藏展示和同步到 OpenList。 |
 | ikuai-cli助手 | `IkuaiAssistant` | 工具 | `2.1.6` | iKuai 路由器命令行工具 — 在终端管理网络、用户、VPN、防火墙等。 |
-| MediaWarp | `MediaWarp` | 工具 | `2.0.7` | Emby/Jellyfin 中间件：优化 Strm 播放、自定义前端样式与客户端。基于 DDSRem 作者版本维护。 |
+| MediaWarp | `MediaWarp` | 工具 | `2.0.8` | Emby/Jellyfin 中间件：优化 Strm 播放、自定义前端样式与客户端。基于 DDSRem 作者版本维护。 |
 
 ## 插件详情
 
@@ -90,7 +90,7 @@ https://github.com/qsxazcv/MoviePilot-Plugins
 - 下载并常驻运行 MediaWarp 二进制，作为 Emby / Jellyfin 反向代理中间件。
 - 优化 Strm 文件播放；支持自定义前端样式（CRX 增强、演员页、Fanart、弹幕、外部播放器）、自定义允许访问客户端与访问日志、字幕 `SRT2ASS` 转换。
 - 自动读取 MoviePilot 已配置的媒体服务器（Emby / Jellyfin）地址与认证信息。
-- V3 适配：`plugins.v3` + `package.v3.json`（`system_version >=3.0.0`）；二进制升级至上游 `AkimioJR/MediaWarp` **v0.2.4**；配置字段迁移为 v0.2.4 小写下划线格式；SDK 导入迁移至 `app.sdk` 体系。
+- V3 适配：`plugins.v3` + `package.v3.json`（`system_version >=3.0.0`）；二进制升级至上游 MediaWarp **v0.2.6**（从 Docker Hub 镜像 `akimio/mediawarp:v0.2.6` 镜像层提取）；配置字段迁移为 v0.2.6 小写下划线格式（缓存有效期使用嵌套 `cache.*.ttl`）；SDK 导入迁移至 `app.sdk` 体系。
 - `web.enable` 参照 [redwebsite/MoviePilot-Plugins](https://github.com/RedWebsite/MoviePilot-Plugins) 的做法，按各前端子开关（CRX / 头像过滤 / 同人图 / 外置播放器 / 弹幕 / 共同观影）自动计算，不再无条件写死。
 - 「HTTPStrm 设置」标签页提供五个开关：「HTTPStrm 重定向」（`http_strm.enable`）、「HTTPStrm 代理」（`http_strm.proxy`，开启可串流/转码）、「查找最终地址」（`http_strm.final_url`）、「兼容模式」（`http_strm.compatibility_mode`，默认开启，外部网络播放需保持开启）、「HTTPStrm 缓存」（`cache.enable`，默认关闭）。
 - 「基础设置」的「Emby STRM 媒体库路径」上方提供四个缓存有效期输入框（重定向 / Alist API / 图片 / 字幕），对应 `cache.http_strm_ttl`、`cache.alist_api_ttl`、`cache.image_ttl`、`cache.subtitle_ttl`；按 Go duration 格式校验（如 `30s`、`1m`、`2h`、`1h30m`），留空或格式不合法时回退默认值并写日志提示。
@@ -169,6 +169,7 @@ https://github.com/qsxazcv/MoviePilot-Plugins
 
 ### `MediaWarp`
 
+- `2.0.8`：适配上游 MediaWarp **v0.2.6**——上游 GitHub 仓库不可用，二进制获取改为从 Docker Hub 镜像 `akimio/mediawarp:v0.2.6` 的镜像层提取（按 `linux/amd64`、`arm64` 选择平台清单）；缓存配置改写入新嵌套字段 `cache.http_strm.ttl` / `cache.alist_api.ttl` / `cache.image.ttl` / `cache.subtitle.ttl`，并自动清理旧平铺字段，消除弃用告警；新增内置 `config.yaml.example` 供首次安装生成配置。
 - `2.0.7`：按 MoviePilot V3 插件开发指南 9.3 适配调度实现。启用后的「延迟 2 秒启动服务」优先通过 `app.sdk.scheduler.add_plugin_once_job` 交给宿主调度器执行；宿主调度器尚未就绪时回退为本地守护线程，确保服务启动不被调度器状态阻塞。移除自建 `BackgroundScheduler` 及相关启停逻辑，`stop_service()` 改为取消尚未执行的一次性任务，并继续终止 MediaWarp 子进程。
 - `2.0.6`：「基础设置」新增四个缓存有效期输入框（重定向缓存 / Alist API 缓存 / 图片缓存 / 字幕缓存），位于「Emby STRM 媒体库路径」上方，可直接控制 `cache.http_strm_ttl` / `cache.alist_api_ttl` / `cache.image_ttl` / `cache.subtitle_ttl`（默认 `1m` / `10m` / `0m` / `2h`）；按 Go duration 格式校验，留空或格式不合法时回退默认值并写日志提示。
 - `2.0.5`：修复「HTTPStrm 设置」标签页图标不显示的问题——原图标名 `mdi-redirect` 在 Material Design Icons 图标库中不存在，导致该标签页前方空白、与前两个标签页不对齐；改用 `mdi-swap-horizontal`。
