@@ -23,7 +23,7 @@ https://github.com/qsxazcv/MoviePilot-Plugins
 | 优酷探索 | `YoukuDiscover` | 探索 | `1.9.2` | 让 MoviePilot 探索支持优酷剧集、电影、动漫、综艺等分类浏览与筛选，支持真翻页取更多内容。 |
 | 微云Cookie助手 | `weiyuncookie` | 工具 | `1.2.8` | 扫码登录 QQ/微信微云，一键提取 Cookie，支持有效性检测、隐藏展示和同步到 OpenList。 |
 | ikuai-cli助手 | `IkuaiAssistant` | 工具 | `2.1.6` | iKuai 路由器命令行工具 — 在终端管理网络、用户、VPN、防火墙等。 |
-| MediaWarp | `MediaWarp` | 工具 | `2.0.9` | Emby/Jellyfin/飞牛影视 中间件：优化 Strm 播放、自定义前端样式与客户端。基于 DDSRem 作者版本维护。 |
+| MediaWarp | `MediaWarp` | 工具 | `2.0.10` | Emby/Jellyfin/飞牛影视 中间件：优化 Strm 播放、自定义前端样式与客户端。基于 DDSRem 作者版本维护。 |
 
 ## 插件详情
 
@@ -170,6 +170,7 @@ https://github.com/qsxazcv/MoviePilot-Plugins
 
 ### `MediaWarp`
 
+- `2.0.10`：适配宿主调度器生命周期，消除停机时的退出失败报错。① `stop_service()` 取消尚未执行的启动任务时，若宿主已按停机顺序先停止调度器并撤销注册（此时一次性任务已随调度器清理），改为调试日志跳过，不再输出 `ERROR`；② `init_plugin()` 登记「延迟 2 秒启动服务」时若调度器尚未初始化（宿主先加载插件、后初始化调度器），按未注册处理并回退本地守护线程，避免插件加载失败。
 - `2.0.9`：「媒体服务器」下拉支持选择 MoviePilot 已配置的飞牛影视（`trimemedia`），新增可选「飞牛影视地址」手动覆盖框。飞牛影视模式下写 `server.type: FNTV`、`server.auth` 置空，地址优先取 `play_host`，否则由 `host` 去掉 `/v` 并把 5666/5667 端口替换为 8005；FNTV 下 CRX美化/头像过滤/同人图/外置播放器/字幕SRT2ASS 不生效，HTTPStrm、AlistStrm、缓存、Web弹幕、VideoTogether 可用；另修复插件重载时旧 MediaWarp 进程未被终止导致端口被占用的问题。
 - `2.0.8`：适配上游 MediaWarp **v0.2.6**——上游 GitHub 仓库不可用，二进制获取改为从 Docker Hub 镜像 `akimio/mediawarp:v0.2.6` 的镜像层提取（按 `linux/amd64`、`arm64` 选择平台清单）；缓存配置改写入新嵌套字段 `cache.http_strm.ttl` / `cache.alist_api.ttl` / `cache.image.ttl` / `cache.subtitle.ttl`，并自动清理旧平铺字段，消除弃用告警；新增内置 `config.yaml.example` 供首次安装生成配置。
 - `2.0.7`：按 MoviePilot V3 插件开发指南 9.3 适配调度实现。启用后的「延迟 2 秒启动服务」优先通过 `app.sdk.scheduler.add_plugin_once_job` 交给宿主调度器执行；宿主调度器尚未就绪时回退为本地守护线程，确保服务启动不被调度器状态阻塞。移除自建 `BackgroundScheduler` 及相关启停逻辑，`stop_service()` 改为取消尚未执行的一次性任务，并继续终止 MediaWarp 子进程。

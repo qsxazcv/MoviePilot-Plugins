@@ -94,7 +94,7 @@ class MediaWarp(_PluginBase):
     # 插件图标
     plugin_icon = "https://raw.githubusercontent.com/jxxghp/MoviePilot-Plugins/refs/heads/main/icons/cloud.png"
     # 插件版本
-    plugin_version = "2.0.9"
+    plugin_version = "2.0.10"
     # 插件作者
     plugin_author = "DDSRem"
     # 作者主页
@@ -275,13 +275,7 @@ class MediaWarp(_PluginBase):
         if self._enabled:
             logger.info("MediaWarp 服务启动中...")
             # 优先交给宿主调度器延迟启动；宿主调度器未就绪时用本地线程兜底，确保服务能起来
-            if scheduler_sdk.add_plugin_once_job(
-                self.__class__.__name__,
-                "start_service",
-                self.__run_service,
-                "MediaWarp 启动服务",
-                delay_seconds=2,
-            ):
+            if self._schedule_start_service():
                 logger.info("MediaWarp 启动服务已注册到宿主调度器")
             else:
                 logger.warning("宿主调度器未就绪，改用本地线程启动 MediaWarp 服务")
@@ -1299,14 +1293,42 @@ class MediaWarp(_PluginBase):
         finally:
             shutil.rmtree(temp_dir, ignore_errors=True)
 
+    def _schedule_start_service(self) -> bool:
+        """登记延迟启动 MediaWarp 服务的一次性任务。
+
+        插件启动早于宿主调度器初始化，此时调度器服务尚未注册，
+        SDK 会抛出 RuntimeError，返回 False 交由调用方走本地线程兜底。
+        """
+        try:
+            return bool(scheduler_sdk.add_plugin_once_job(
+                self.__class__.__name__,
+                "start_service",
+                self.__run_service,
+                "MediaWarp 启动服务",
+                delay_seconds=2,
+            ))
+        except RuntimeError as e:
+            logger.debug(f"MediaWarp：宿主调度器尚未初始化，无法登记启动任务：{e}")
+            return False
+
+    def _cancel_start_service(self) -> None:
+        """取消尚未执行的服务启动任务。
+
+        宿主停机顺序是先停调度器、再停插件，此时调度器服务已撤销注册，
+        一次性任务也已随调度器清理，跳过即可，不再按错误上报。
+        """
+        try:
+            scheduler_sdk.remove_plugin_once_job(self.__class__.__name__, "start_service")
+        except RuntimeError as e:
+            logger.debug(f"MediaWarp：宿主调度器已停止，跳过一次性任务清理：{e}")
+        except Exception as e:
+            logger.error(f"退出插件失败：{e}")
+
     def stop_service(self):
         """
         退出插件
         """
-        try:
-            scheduler_sdk.remove_plugin_once_job(self.__class__.__name__, "start_service")
-        except Exception as e:
-            logger.error(f"退出插件失败：{e}")
+        self._cancel_start_service()
         try:
             if self.process and self.process.is_running():
                 self.process.terminate()
