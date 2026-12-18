@@ -42,7 +42,7 @@ class PluginAutoUpdate(_PluginBase):
     # 插件图标
     plugin_icon = "https://raw.githubusercontent.com/thsrite/MoviePilot-Plugins/main/icons/pluginupdate.png"
     # 插件版本
-    plugin_version = "3.1.5"
+    plugin_version = "3.1.6"
     # 插件作者
     plugin_author = "thsrite"
     # 作者主页
@@ -113,17 +113,42 @@ class PluginAutoUpdate(_PluginBase):
                 })
 
                 # 交给宿主调度器执行一次，避免自建调度器常驻线程
-                if scheduler_sdk.add_plugin_once_job(
-                    self.__class__.__name__,
-                    "update_once",
-                    self.plugin_update,
-                    "插件自动更新（立即运行一次）",
-                    delay_seconds=1,
-                    func_kwargs={"manual_once": True},
-                ):
+                if self._schedule_once_update():
                     logger.info("插件自动更新服务启动，立即运行一次")
                 else:
                     logger.warning("插件自动更新：宿主调度器未运行，本次立即运行未提交")
+
+    def _schedule_once_update(self) -> bool:
+        """登记“立即运行一次”的一次性任务。
+
+        插件启动早于宿主调度器初始化，此时调度器服务尚未注册，
+        SDK 会抛出 RuntimeError，按未提交处理，避免影响插件加载。
+        """
+        try:
+            return bool(scheduler_sdk.add_plugin_once_job(
+                self.__class__.__name__,
+                "update_once",
+                self.plugin_update,
+                "插件自动更新（立即运行一次）",
+                delay_seconds=1,
+                func_kwargs={"manual_once": True},
+            ))
+        except RuntimeError as err:
+            logger.debug("插件自动更新：宿主调度器尚未初始化，无法登记一次性任务：%s", err)
+            return False
+
+    def _cancel_once_update(self) -> None:
+        """取消尚未执行的“立即运行一次”任务。
+
+        宿主停机顺序是先停调度器、再停插件，此时调度器服务已撤销注册，
+        一次性任务也已随调度器清理，跳过即可，不再按错误上报。
+        """
+        try:
+            scheduler_sdk.remove_plugin_once_job(self.__class__.__name__, "update_once")
+        except RuntimeError as err:
+            logger.debug("插件更新管理器：宿主调度器已停止，跳过一次性任务清理：%s", err)
+        except Exception as err:
+            logger.error("插件更新管理器退出失败：%s", err, exc_info=True)
 
     def get_service(self) -> List[Dict[str, Any]]:
         """注册插件自动更新的周期任务。"""
@@ -1169,7 +1194,4 @@ class PluginAutoUpdate(_PluginBase):
         """
         退出插件
         """
-        try:
-            scheduler_sdk.remove_plugin_once_job(self.__class__.__name__, "update_once")
-        except Exception as e:
-            logger.error("插件更新管理器退出失败：%s", e, exc_info=True)
+        self._cancel_once_update()

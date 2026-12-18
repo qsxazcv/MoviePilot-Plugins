@@ -47,3 +47,29 @@ def test_runtime_mutable_state_is_initialized_per_instance():
     assert "self._plugin_version = {}" in source
     assert "self._waiting_notified = set()" in source
     assert "self._update_lock = Lock()" in source
+
+
+def test_scheduler_lifecycle_is_tolerated():
+    methods = {
+        node.name: node
+        for node in _class().body
+        if isinstance(node, ast.FunctionDef)
+    }
+    stop_service = methods["stop_service"]
+    assert any(
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "_cancel_once_update"
+        for node in ast.walk(stop_service)
+    )
+    for name in ("_schedule_once_update", "_cancel_once_update"):
+        handler_types = [
+            handler.type
+            for node in ast.walk(methods[name])
+            if isinstance(node, ast.Try)
+            for handler in node.handlers
+        ]
+        assert any(
+            isinstance(handler_type, ast.Name) and handler_type.id == "RuntimeError"
+            for handler_type in handler_types
+        )
