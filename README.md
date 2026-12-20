@@ -24,6 +24,7 @@ https://github.com/qsxazcv/MoviePilot-Plugins
 | 微云Cookie助手 | `weiyuncookie` | 工具 | `1.2.8` | 扫码登录 QQ/微信微云，一键提取 Cookie，支持有效性检测、隐藏展示和同步到 OpenList。 |
 | ikuai-cli助手 | `IkuaiAssistant` | 工具 | `2.1.6` | iKuai 路由器命令行工具 — 在终端管理网络、用户、VPN、防火墙等。 |
 | MediaWarp | `MediaWarp` | 工具 | `2.0.10` | Emby/Jellyfin/飞牛影视 中间件：优化 Strm 播放、自定义前端样式与客户端。基于 DDSRem 作者版本维护。 |
+| 旧落点联动清理 | `WrongIngestCleanup` | 工具 | `1.2.1` | MP 纠错重新整理后，自动删除错入库的旧 Emby 条目，联动 Muvyo 清理网盘/STRM 与整理记录。 |
 
 ## 插件详情
 
@@ -94,6 +95,17 @@ https://github.com/qsxazcv/MoviePilot-Plugins
 - `web.enable` 参照 [redwebsite/MoviePilot-Plugins](https://github.com/RedWebsite/MoviePilot-Plugins) 的做法，按各前端子开关（CRX / 头像过滤 / 同人图 / 外置播放器 / 弹幕 / 共同观影）自动计算，不再无条件写死。
 - 「HTTPStrm 设置」标签页提供五个开关：「HTTPStrm 重定向」（`http_strm.enable`）、「HTTPStrm 代理」（`http_strm.proxy`，开启可串流/转码）、「查找最终地址」（`http_strm.final_url`）、「兼容模式」（`http_strm.compatibility_mode`，默认开启，外部网络播放需保持开启）、「HTTPStrm 缓存」（`cache.enable`，默认关闭）。
 - 「基础设置」的「Emby STRM 媒体库路径」上方提供四个缓存有效期输入框（重定向 / Alist API / 图片 / 字幕），对应 `cache.http_strm_ttl`、`cache.alist_api_ttl`、`cache.image_ttl`、`cache.subtitle_ttl`；按 Go duration 格式校验（如 `30s`、`1m`、`2h`、`1h30m`），留空或格式不合法时回退默认值并写日志提示。
+
+### 旧落点联动清理
+
+适合 MP 识别错导致旧条目留在 Emby / 115 影库 / Vyo 媒体库，之后修正识别并重新整理出正确落点的用户。
+
+- 监听 `TransferComplete` 整理完成事件：同一个源文件整理到不同落点（旧落点不在本次目标列表）时，删除旧落点对应的 Emby 旧条目。
+- 按路径映射（如 `/volume4/link => /volume4/strm`）把旧路径换算成候选 STRM 路径，用 `/emby/Items?Recursive=true&Path=` 精确匹配 `Episode` / `Movie`；找不到时最多重试 3 次。
+- 删除 Emby 条目后复核消失，并清理残留的 `.strm` 与变空的季/剧目录；删除会触发 Muvyo 的 Webhook 删除联动（清 115 网盘与 STRM，Vyo 媒体库随「整理后自动扫描」移出条目）。
+- 支持 Muvyo 整理记录联动：配置 `mv_url`（管理端口 7811）与 `mv_api_key`（Muvyo 系统配置里的 API Key），按旧路径/STRM 路径匹配 `/api/v1/monitor/events` 并删除对应整理记录（只删记录不动文件）。
+- 默认**演练模式**（只记录不删），确认详情页记录无误后再关闭；支持「手动清理路径」处理安装前已有的错条目；默认清理时发送通知（4 种通知类型，适配宿主插件通知模板）。
+- 普通洗版 / 新下载（新源文件）不会触发；自动清理只针对同一源文件的落点变化。
 
 ## 安全提醒
 
@@ -182,3 +194,10 @@ https://github.com/qsxazcv/MoviePilot-Plugins
 - `2.0.1`：参照 `redwebsite/MoviePilot-Plugins` 的处理方式调整配置写入——`http_strm.compatibility_mode` 不再写入 `changes`（配置文件里的值由用户手动决定，插件每次启动不再覆盖；公开线上播放需要该项为 `true`，`config.yaml` 被重建后需手动确认）；`web.enable` 不再写死 `true`，改为按 CRX / 头像过滤 / 同人图 / 外置播放器 / 弹幕 / 共同观影六个子开关 `any` 计算。
 - `2.0.0`：**基于 `DDSRem-Dev/MoviePilot-Plugins` 作者版本做 V3 升级维护，感谢原作者。** V3 代际迁移（`plugins.v3` + `package.v3.json`，`system_version >=3.0.0`，版本按官方规则跃迁 `1.0.7 → 2.0.0`）；二进制升级到上游 `AkimioJR/MediaWarp` v0.2.4；配置字段迁移为 v0.2.4 小写下划线格式（`port` / `server.*` / `web.*` / `http_strm.*` / `subtitle.*`）；SDK 导入迁移至 `app.sdk` 体系（`app.sdk.config` / `app.sdk.services` / `app.sdk.logging`）；补充 `pyproject.toml` 依赖清单（`ruamel.yaml` / `psutil`）。
 - `1.0.7`：DDSRem 原版（二进制 v0.1.12）。
+
+### `WrongIngestCleanup`
+
+- `1.2.1`：插件更名为「旧落点联动清理」，功能不变。
+- `1.2.0`：适配 MoviePilot 插件通知模板：声明 4 种通知类型（已清理旧条目 / 演练待清理 / 未找到条目 / 清理失败）及预览样本，发送通知时携带 `notice_type` 与模板变量（`old_path`、`new_path`、`media_title`、`item_name`、`result_label`、`detail`、`emby_path` 等）。
+- `1.1.0`：新增 Muvyo 整理记录联动清理：旧条目删除后调用 Muvyo API（`/api/v1/monitor/events`）按旧路径匹配并删除对应整理记录（只删记录不动文件）；支持插件内配置 Muvyo 地址与 API Key，留空自动回退到媒体服务器里的 Muvyo 配置。
+- `1.0.0`：初始版本：监听整理完成事件，同一源文件落点变化时自动清理旧错条目（默认演练模式）；支持配置路径映射与手动清理路径。
