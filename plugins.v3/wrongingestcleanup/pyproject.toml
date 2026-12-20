@@ -1,0 +1,6 @@
+[project]
+name = "moviepilot-plugin-wrongingestcleanup"
+dynamic = ["version"]
+requires-python = ">=3.12"
+dependencies = [
+]
