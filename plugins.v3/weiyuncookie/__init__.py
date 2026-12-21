@@ -181,7 +181,7 @@ class weiyuncookie(_PluginBase):
     plugin_name = "微云Cookie助手"
     plugin_desc = "扫码登录 QQ/微信微云，一键提取 Cookie，支持有效性检测、隐藏展示和同步到 OpenList。"
     plugin_icon = "https://raw.githubusercontent.com/qsxazcv/MoviePilot-Plugins/main/icons/weiyuncookie.png"
-    plugin_version = "1.2.10"
+    plugin_version = "1.2.11"
     plugin_author = "qsxazcv"
     author_url = "https://github.com/qsxazcv/MoviePilot-Plugins"
     plugin_config_prefix = "weiyuncookie_"
@@ -830,9 +830,9 @@ class weiyuncookie(_PluginBase):
         if source not in {"command", "api", "onlyonce"}:
             return
         image_url = self.__qrcode_image_url(public=bool(self._qrcode_public_base_url))
+        # 正文不拼二维码地址：link 字段会让各渠道自己追加（微信「点击查看」、Telegram 富文本「查看详情」），
+        # 正文再写一遍会显示两个链接。
         text = f"请使用{self.__login_type_title(login_type)}扫描下方二维码完成登录。登录成功后插件会自动保存 Cookie，并按配置同步到 OpenList。"
-        if image_url:
-            text = f"{text}\n\n如果图片无法显示，请点击链接查看二维码：\n{image_url}"
         # 带附件的消息（file_path / native_image）不会被宿主插件通知模板渲染，
         # 所以文字提醒单独一条走模板（富文本卡片），二维码原图再单独上传一条。
         self.__post_mp_notification(

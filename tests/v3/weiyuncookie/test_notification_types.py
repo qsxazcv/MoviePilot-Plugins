@@ -112,7 +112,7 @@ def test_post_message_forwards_notice_contract():
     assert {"notice_type", "template_vars"} <= keywords
     # plugin_version 需与 package.v3.json 同步
     package = json.loads((ROOT / "package.v3.json").read_text(encoding="utf-8"))["weiyuncookie"]
-    assert package["version"] == "1.2.10"
+    assert package["version"] == "1.2.11"
 
 
 def test_qrcode_splits_rich_card_and_native_image():
@@ -132,6 +132,8 @@ def test_qrcode_splits_rich_card_and_native_image():
     notice_keywords = {kw.arg for kw in notice_calls[0].keywords}
     assert not ({"image", "file_path"} & notice_keywords)
     assert "notice_type" in notice_keywords
+    # 二维码地址只通过 link 字段交给渠道追加，正文不再重复拼一遍。
+    assert "如果图片无法显示" not in SOURCE
 
     image_method = next(
         node for node in ast.walk(tree)
