@@ -54,14 +54,14 @@ _NOTICE_SPECS: List[Tuple[str, str, str, str, str, Dict[str, Any]]] = [
     (
         "login_qrcode",
         "扫码登录二维码",
-        "后台生成微云登录二维码并推送扫码提醒时发送",
+        "生成微云登录二维码并推送扫码提醒时发送（文字卡片走模板，二维码原图单独上传）",
         "微云扫码登录",
         "请使用QQ扫码登录扫描下方二维码完成登录。登录成功后插件会自动保存 Cookie，并按配置同步到 OpenList。",
         {
             "source": "command",
             "login_type": "qq",
             "login_type_name": "QQ扫码登录",
-            "image_url": "https://example.com/weiyun-qrcode.png",
+            "image_url": "",
         },
     ),
     (
@@ -181,7 +181,7 @@ class weiyuncookie(_PluginBase):
     plugin_name = "微云Cookie助手"
     plugin_desc = "扫码登录 QQ/微信微云，一键提取 Cookie，支持有效性检测、隐藏展示和同步到 OpenList。"
     plugin_icon = "https://raw.githubusercontent.com/qsxazcv/MoviePilot-Plugins/main/icons/weiyuncookie.png"
-    plugin_version = "1.2.9"
+    plugin_version = "1.2.10"
     plugin_author = "qsxazcv"
     author_url = "https://github.com/qsxazcv/MoviePilot-Plugins"
     plugin_config_prefix = "weiyuncookie_"
@@ -833,23 +833,48 @@ class weiyuncookie(_PluginBase):
         text = f"请使用{self.__login_type_title(login_type)}扫描下方二维码完成登录。登录成功后插件会自动保存 Cookie，并按配置同步到 OpenList。"
         if image_url:
             text = f"{text}\n\n如果图片无法显示，请点击链接查看二维码：\n{image_url}"
-        # 将 base64 二维码保存为临时文件，通过 file_path 发送确保 TG 拿到正确图片
-        qrcode_file = self.__save_qrcode_tempfile(qrcode)
+        # 带附件的消息（file_path / native_image）不会被宿主插件通知模板渲染，
+        # 所以文字提醒单独一条走模板（富文本卡片），二维码原图再单独上传一条。
         self.__post_mp_notification(
             title="微云扫码登录",
             text=text,
             enabled=self._notify_login_result,
-            image=image_url or None,
             link=image_url or None,
-            file_path=qrcode_file,
             notice_type="login_qrcode",
             template_vars={
                 "source": str(source or ""),
                 "login_type": str(login_type or ""),
                 "login_type_name": self.__login_type_title(login_type),
-                "image_url": str(image_url or ""),
+                # 富文本里的 <img> 只会由渠道服务器去拉，内网二维码地址拉不到，
+                # 所以不把地址交给模板，二维码改由 __post_qrcode_image 上传原图。
+                "image_url": "",
             },
         )
+        qrcode_file = self.__save_qrcode_tempfile(qrcode)
+        self.__post_qrcode_image(qrcode_file, image_url, login_type)
+
+    def __post_qrcode_image(
+            self,
+            qrcode_file: Optional[str],
+            image_url: Optional[str],
+            login_type: str) -> None:
+        """单独发送扫码二维码原图，不走通知模板（带附件消息不参与模板渲染）。"""
+        if not self._notify_enabled or not self._notify_login_result:
+            return
+        image = qrcode_file or image_url or ""
+        if not image:
+            return
+        try:
+            self.post_message(
+                mtype=NotificationType.Plugin,
+                title="微云登录二维码",
+                text=f"请使用{self.__login_type_title(login_type)}扫码登录",
+                image=image,
+                native_image=bool(qrcode_file),
+            )
+            logger.info("微云 Cookie 助手已发送二维码图片")
+        except Exception as err:
+            logger.error("微云 Cookie 助手发送二维码图片失败：%s", err, exc_info=True)
 
     def __save_qrcode_tempfile(self, qrcode: str) -> Optional[str]:
         """将 base64 二维码保存为临时 PNG 文件，返回文件路径。"""

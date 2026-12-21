@@ -112,4 +112,39 @@ def test_post_message_forwards_notice_contract():
     assert {"notice_type", "template_vars"} <= keywords
     # plugin_version 需与 package.v3.json 同步
     package = json.loads((ROOT / "package.v3.json").read_text(encoding="utf-8"))["weiyuncookie"]
-    assert package["version"] == "1.2.9"
+    assert package["version"] == "1.2.10"
+
+
+def test_qrcode_splits_rich_card_and_native_image():
+    tree = ast.parse(SOURCE)
+    method = next(
+        node for node in ast.walk(tree)
+        if isinstance(node, ast.FunctionDef) and node.name == "__notify_qrcode"
+    )
+    notice_calls = [
+        node for node in ast.walk(method)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "__post_mp_notification"
+    ]
+    # 文字提醒不带附件，才能进入宿主插件通知模板渲染。
+    assert len(notice_calls) == 1
+    notice_keywords = {kw.arg for kw in notice_calls[0].keywords}
+    assert not ({"image", "file_path"} & notice_keywords)
+    assert "notice_type" in notice_keywords
+
+    image_method = next(
+        node for node in ast.walk(tree)
+        if isinstance(node, ast.FunctionDef) and node.name == "__post_qrcode_image"
+    )
+    image_calls = [
+        node for node in ast.walk(image_method)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "post_message"
+    ]
+    # 二维码原图单独上传：native_image，且不传 notice_type（避免被模板整条吃掉附件）。
+    assert len(image_calls) == 1
+    image_keywords = {kw.arg for kw in image_calls[0].keywords}
+    assert {"image", "native_image"} <= image_keywords
+    assert "notice_type" not in image_keywords
