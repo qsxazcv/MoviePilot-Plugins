@@ -56,7 +56,7 @@ _NOTICE_SPECS: List[Tuple[str, str, str, str, str, Dict[str, Any]]] = [
         "扫码登录二维码",
         "生成微云登录二维码并推送扫码提醒时发送（文字卡片走模板，二维码原图单独上传）",
         "微云扫码登录",
-        "请使用QQ扫码登录扫描下方二维码完成登录。登录成功后插件会自动保存 Cookie，并按配置同步到 OpenList。",
+        "请使用QQ扫描下方二维码完成登录。登录成功后插件会自动保存 Cookie，并按配置同步到 OpenList。",
         {
             "source": "command",
             "login_type": "qq",
@@ -77,7 +77,7 @@ _NOTICE_SPECS: List[Tuple[str, str, str, str, str, Dict[str, Any]]] = [
         "扫码登录结果",
         "扫码登录成功并提取 Cookie 后发送的合并摘要（含 OpenList 同步状态）",
         "微云 Cookie 已更新",
-        "已通过QQ扫码登录完成登录，提取并保存微云 Cookie，共 12 项。\n已同步 OpenList 存储 12345",
+        "已通过QQ扫码完成登录，提取并保存微云 Cookie，共 12 项。\n已同步 OpenList 存储 12345",
         {
             "login_type": "qq",
             "login_type_name": "QQ扫码登录",
@@ -181,7 +181,7 @@ class weiyuncookie(_PluginBase):
     plugin_name = "微云Cookie助手"
     plugin_desc = "扫码登录 QQ/微信微云，一键提取 Cookie，支持有效性检测、隐藏展示和同步到 OpenList。"
     plugin_icon = "https://raw.githubusercontent.com/qsxazcv/MoviePilot-Plugins/main/icons/weiyuncookie.png"
-    plugin_version = "1.2.11"
+    plugin_version = "1.2.12"
     plugin_author = "qsxazcv"
     author_url = "https://github.com/qsxazcv/MoviePilot-Plugins"
     plugin_config_prefix = "weiyuncookie_"
@@ -794,7 +794,7 @@ class weiyuncookie(_PluginBase):
         :param openlist_detail: OpenList 同步状态描述；None 表示未启用同步
         :return: 正文文本
         """
-        lines = [f"已通过{self.__login_type_title()}完成登录，提取并保存微云 Cookie，共 {cookie_count} 项。"]
+        lines = [f"已通过{self.__login_type_short()}扫码完成登录，提取并保存微云 Cookie，共 {cookie_count} 项。"]
         if openlist_detail:
             lines.append(openlist_detail)
         return "\n".join(lines)
@@ -832,7 +832,7 @@ class weiyuncookie(_PluginBase):
         image_url = self.__qrcode_image_url(public=bool(self._qrcode_public_base_url))
         # 正文不拼二维码地址：link 字段会让各渠道自己追加（微信「点击查看」、Telegram 富文本「查看详情」），
         # 正文再写一遍会显示两个链接。
-        text = f"请使用{self.__login_type_title(login_type)}扫描下方二维码完成登录。登录成功后插件会自动保存 Cookie，并按配置同步到 OpenList。"
+        text = f"请使用{self.__login_type_short(login_type)}扫描下方二维码完成登录。登录成功后插件会自动保存 Cookie，并按配置同步到 OpenList。"
         # 带附件的消息（file_path / native_image）不会被宿主插件通知模板渲染，
         # 所以文字提醒单独一条走模板（富文本卡片），二维码原图再单独上传一条。
         self.__post_mp_notification(
@@ -851,24 +851,23 @@ class weiyuncookie(_PluginBase):
             },
         )
         qrcode_file = self.__save_qrcode_tempfile(qrcode)
-        self.__post_qrcode_image(qrcode_file, image_url, login_type)
+        self.__post_qrcode_image(qrcode_file, image_url)
 
     def __post_qrcode_image(
             self,
             qrcode_file: Optional[str],
-            image_url: Optional[str],
-            login_type: str) -> None:
-        """单独发送扫码二维码原图，不走通知模板（带附件消息不参与模板渲染）。"""
+            image_url: Optional[str]) -> None:
+        """单独发送扫码二维码原图，不带标题/文字（说明已在文字卡片里），不走通知模板。"""
         if not self._notify_enabled or not self._notify_login_result:
             return
         image = qrcode_file or image_url or ""
         if not image:
             return
         try:
+            # 不传 title/text：微信等渠道会先把说明文字单独发一条，造成重复气泡
+            # （且「微信扫码登录」+「扫码登录」会拼出重复词），这里只发纯图片。
             self.post_message(
                 mtype=NotificationType.Plugin,
-                title="微云登录二维码",
-                text=f"请使用{self.__login_type_title(login_type)}扫码登录",
                 image=image,
                 native_image=bool(qrcode_file),
             )
@@ -1305,6 +1304,11 @@ class weiyuncookie(_PluginBase):
     def __login_type_title(self, login_type: Optional[str] = None) -> str:
         login_type = self.__normalize_login_type(login_type or self._login_type)
         return "微信扫码登录" if login_type == "wechat" else "QQ扫码登录"
+
+    def __login_type_short(self, login_type: Optional[str] = None) -> str:
+        """返回登录方式短名（微信 / QQ），用于拼「请使用微信扫描…」这类自然句子。"""
+        login_type = self.__normalize_login_type(login_type or self._login_type)
+        return "微信" if login_type == "wechat" else "QQ"
 
     @staticmethod
     def __normalize_browser_mode(value: Any) -> str:

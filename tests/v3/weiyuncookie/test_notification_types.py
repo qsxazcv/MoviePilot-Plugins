@@ -112,7 +112,7 @@ def test_post_message_forwards_notice_contract():
     assert {"notice_type", "template_vars"} <= keywords
     # plugin_version 需与 package.v3.json 同步
     package = json.loads((ROOT / "package.v3.json").read_text(encoding="utf-8"))["weiyuncookie"]
-    assert package["version"] == "1.2.11"
+    assert package["version"] == "1.2.12"
 
 
 def test_qrcode_splits_rich_card_and_native_image():
@@ -150,3 +150,5 @@ def test_qrcode_splits_rich_card_and_native_image():
     image_keywords = {kw.arg for kw in image_calls[0].keywords}
     assert {"image", "native_image"} <= image_keywords
     assert "notice_type" not in image_keywords
+    # 不带 title/text：图片消息只发纯图，避免渠道再多发一条重复说明气泡。
+    assert not ({"title", "text"} & image_keywords)
