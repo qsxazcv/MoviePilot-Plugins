@@ -22,7 +22,7 @@ https://github.com/qsxazcv/MoviePilot-Plugins
 | 爱奇艺探索 | `IqiyiDiscover` | 探索 | `2.2.1` | 让 MoviePilot 探索支持爱奇艺视频的数据浏览。 |
 | 优酷探索 | `YoukuDiscover` | 探索 | `1.9.2` | 让 MoviePilot 探索支持优酷剧集、电影、动漫、综艺等分类浏览与筛选，支持真翻页取更多内容。 |
 | 微云Cookie助手 | `weiyuncookie` | 工具 | `1.2.12` | 扫码登录 QQ/微信微云，一键提取 Cookie，支持有效性检测、隐藏展示和同步到 OpenList。 |
-| ikuai-cli助手 | `IkuaiAssistant` | 工具 | `2.1.7` | iKuai 路由器命令行工具 — 在终端管理网络、用户、VPN、防火墙等。 |
+| ikuai-cli助手 | `IkuaiAssistant` | 工具 | `2.1.8` | iKuai 路由器命令行工具 — 在终端管理网络、用户、VPN、防火墙等。 |
 | MediaWarp | `MediaWarp` | 工具 | `2.0.10` | Emby/Jellyfin/飞牛影视 中间件：优化 Strm 播放、自定义前端样式与客户端。基于 DDSRem 作者版本维护。 |
 | 旧落点联动清理 | `WrongIngestCleanup` | 工具 | `1.2.1` | MP 纠错重新整理后，自动删除错入库的旧 Emby 条目，联动 Muvyo 清理网盘/STRM 与整理记录。 |
 
@@ -177,6 +177,7 @@ https://github.com/qsxazcv/MoviePilot-Plugins
 
 ### `IkuaiAssistant`
 
+- `2.1.8`：放开 ikuai_cli 的全部路由管理读写权限：安全策略改为「顶级命令放行 + 写操作识别」——monitor/network/objects/qos/routing/security/system/users/vpn/wireless 等全部命令可执行；创建、更新、删除、启停、踢人等写操作仍须先 `dry_run` 预览、`confirm=true` 且插件开启 `allow_cli_write`。仅拦截 `auth`（本机 CLI 凭据）、`repl`、`completion`、`help` 与未知顶级命令，并限制参数数量与长度。
 - `2.1.7`：适配 MoviePilot 插件通知模板。① 声明 8 类远程命令回复通知类型与预览样本（系统状态、在线设备、DNS 配置、系统日志、谁在占网、分流规则、单设备诊断、综合诊断）；② 远程命令回复传入 `notice_type` 与 `action` / `action_label` / `command` / `target` 等模板变量，可在「设置 → 通知 → 通知模板」为 `pluginMessage:IkuaiAssistant` 定制样式，未配置时保持原样发送。
 - `2.1.6`：界面优化（Vuetify JSON 表单，不涉及业务逻辑）。① 设置页新增「基本设置」「爱快连接」分组标题，三个开关改为带说明的开关卡片，地址与 Token 补充字段提示；② 详情页四张状态卡增加图标，便于扫读；③ Agent Skill 领域数改为读取 `agent_guide` 实际文件数，不再写死；④ 能力标签改用 flex 换行容器，移除手写 `ma-1` 边距；⑤ 合并详情页两段重复的提示说明。
 - `2.1.5`：修复阶段 3 结构拆分后遗漏 `PreviewStore` 导入导致插件无法加载的问题；完成 CLI、格式化器、API 和 Agent 入口拆分。

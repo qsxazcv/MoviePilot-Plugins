@@ -1,6 +1,5 @@
 """ikuai-cli 命令安全策略与短期预览缓存。"""
 from dataclasses import dataclass
-import hashlib
 import secrets
 import time
 from threading import Lock
@@ -54,56 +53,66 @@ class PreviewStore:
                 self._items.pop(key, None)
 
 
+_DENIED = {"ok": False, "write": False, "error_type": "command_not_allowed", "error": "命令或参数未登记，禁止执行"}
+# 插件已连接的路由器管理分组：全部分开放行，写操作由预览与确认闸门把关。
+_ALLOWED_TOP_LEVEL = {
+    "advanced", "auth-server", "log", "monitor", "network", "objects", "qos",
+    "routing", "security", "system", "users", "version", "vpn", "wireless",
+}
+# 这些是插件本机 CLI 元命令或本地凭据操作，不是路由器管理能力。
+_BLOCKED_TOP_LEVEL = {"auth", "repl", "completion", "help"}
+# 整组都是只读查询的顶层命令。
+_ALWAYS_READ_TOP_LEVEL = {"monitor", "version", "auth-server"}
+# 命中任意一段即视为写操作，必须走 dry_run 预览与 confirm 确认。
+_WRITE_ACTION_PARTS = {
+    "create", "update", "delete", "remove", "toggle", "set", "clear", "kick",
+    "start", "stop", "restart", "upgrade", "backup", "restore", "sync", "reset",
+    "apply", "save", "import", "add", "del", "enable", "disable",
+}
+# 名字里带写操作词、但实际是只读查询的例外路径。
+_READ_ONLY_PATHS = {
+    ("system", "upgrade", "check"),
+    ("system", "upgrade", "get"),
+    ("system", "upgrade", "status"),
+    ("system", "backup", "list"),
+    ("system", "backup-auto", "get"),
+}
+_MAX_ARGS = 200
+_MAX_ARG_LENGTH = 4096
+
+
+def _command_words(args: list[str]) -> list[str]:
+    """截取首个选项之前的位置参数，用于识别命令路径与写操作关键字。"""
+    words: list[str] = []
+    for token in args[1:]:
+        if token.startswith("-"):
+            break
+        words.append(token)
+    return words
+
+
 def check_command(args: list[str]) -> dict:
-    """按完整命令路径和参数白名单判定，未知路径或参数默认拒绝。"""
-    denied = {"ok": False, "write": False, "error_type": "command_not_allowed", "error": "命令或参数未登记，禁止执行"}
-    read_paths = {("version",), ("network", "dns", "get"), ("system", "get")}
-    monitors = "system interfaces interfaces-traffic interfaces-config interfaces-physical interfaces-traffic-v6 cpu memory disk temp terminals connections network-load clients-online clients-offline clients-ip6-online clients-ip6-offline traffic-summary traffic-load client-protocols client-protocols-history client-app-protocols protocols protocols-history app-traffic-summary app-protocols-load app-protocols-history app-protocols-terminals wireless-stats wireless-score wireless-traffic ssid-clients channel-clients cameras switch".split()
-    read_paths.update(("monitor", name) for name in monitors)
-    for group in ("wan", "lan", "physical", "vlan", "nat", "dnat", "dmz", "dhcp", "dhcp6"):
-        read_paths.add(("network", group, "list"))
-    for kind in ("system", "pppoe"):
-        read_paths.add(("log", kind, "list"))
-    write_paths = set()
-    for kind in ("five-tuple", "domain", "l7", "load-balance", "updown"):
-        for action in ("list", "get"):
-            read_paths.add(("routing", "stream", kind, action))
-        # 第一版只开放有明确参数合同的启停；扩大写入面须先补参数测试。
-        write_paths.add(("routing", "stream", kind, "toggle"))
-    read_paths.update({("routing", "static", "list"), ("routing", "static", "get"), ("system", "backup", "list")})
-    candidates = sorted(read_paths | write_paths, key=len, reverse=True)
-    path = next((p for p in candidates if tuple(args[:len(p)]) == p), None)
-    if path is None:
-        return denied
-    write = path in write_paths
-    tail = list(args[len(path):])
-    if write or path[-1] == "get" and path[:2] in (("routing", "static"), ("routing", "stream")):
-        if not tail or not tail.pop(0).isdigit():
-            return denied
-    flags = {"--human-time", "--wide"}
-    values = {"--page", "--page-size", "--limit", "--time-range", "--start-time", "--end-time", "--aggregate", "--ip", "--mac", "--order", "--order-by", "--columns", "--apmac", "--ssid", "--channel", "--format", "-f"}
-    if write:
-        flags = set()
-        values = {"--enabled"}
-    seen = set()
-    while tail:
-        flag = tail.pop(0)
-        if flag in seen:
-            return denied
-        seen.add(flag)
-        if flag in flags:
-            continue
-        if flag not in values or not tail:
-            return denied
-        value = tail.pop(0)
-        if value.startswith("-"):
-            return denied
-        if flag in {"--format", "-f"} and value != "json":
-            return denied
-        if flag == "--enabled" and value not in {"yes", "no"}:
-            return denied
-        if flag in {"--page", "--page-size", "--limit"} and (not value.isdigit() or int(value) < 1 or (flag != "--page" and int(value) > 500)):
-            return denied
-    if write and "--enabled" not in seen:
-        return denied
-    return {"ok": True, "write": write}
+    """放开全部路由管理命令；写操作按关键字识别后交由预览与确认环节把关。"""
+    if not args or len(args) > _MAX_ARGS or any(len(arg) > _MAX_ARG_LENGTH for arg in args):
+        return _DENIED
+    if any("\x00" in arg for arg in args):
+        return _DENIED
+    top = args[0]
+    if top in _BLOCKED_TOP_LEVEL:
+        return {
+            "ok": False,
+            "write": False,
+            "error_type": "command_not_allowed",
+            "error": f"不允许通过插件执行 {top} 命令",
+        }
+    if top not in _ALLOWED_TOP_LEVEL:
+        return _DENIED
+    if top in _ALWAYS_READ_TOP_LEVEL:
+        return {"ok": True, "write": False}
+    words = _command_words(args)
+    if not words:
+        return _DENIED
+    if (top, *words[:2]) in _READ_ONLY_PATHS:
+        return {"ok": True, "write": False}
+    parts = {part for word in words for part in word.lower().split("-")}
+    return {"ok": True, "write": bool(parts & _WRITE_ACTION_PARTS)}

@@ -137,7 +137,7 @@ class IkuaiAssistant(_PluginBase):
     plugin_name = "ikuai-cli助手"
     plugin_desc = "iKuai 路由器命令行工具 — 在终端管理网络、用户、VPN、防火墙等。"
     plugin_icon = "https://www.ikuai8.com/favicon.ico"
-    plugin_version = "2.1.7"
+    plugin_version = "2.1.8"
     plugin_label = "网络,诊断,爱快"
     plugin_author = "qsxazcv"
     author_url = "https://github.com/qsxazcv/MoviePilot-Plugins"
@@ -1756,6 +1756,8 @@ class IkuaiAssistant(_PluginBase):
                 "/analyze?ip=192.168.5.14",
             ],
             "write_guard": "CLI 写操作默认禁止；需要在配置启用 allow_cli_write，并传 confirm=true。",
+            "cli_write_policy": "全部路由管理读写命令已放开；写操作仍须开启 allow_cli_write，并先 dry_run 预览、再带 preview_id + confirm=true 执行。",
+            "cli_blocked_commands": ["auth", "repl", "completion", "help"],
         }
 
     def __api_agent_skill(self) -> Dict[str, Any]:

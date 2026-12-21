@@ -30,28 +30,81 @@ S = load_safety()
     'routing stream load-balance list --page-size 50',
     'monitor traffic-load --ip 192.0.2.1 --mac aa:bb:cc:dd:ee:ff',
     'monitor client-protocols --ip 192.0.2.1 --mac aa:bb:cc:dd:ee:ff',
+    'version',
+    'network dhcp list --page 1 --page-size 50',
+    'objects ip list --format json',
+    'security acl list',
+    'users online get --format json',
+    'vpn wireguard peers',
+    'system backup list',
+    'system upgrade check',
+    'system upgrade status',
+    'log arp list --human-time',
 ])
 def test_read_commands(command):
-    """覆盖八个斜杠入口依赖的固定和动态查询命令。"""
+    """查询类命令判定为只读，走通用的只读放行。"""
     assert S.check_command(shlex.split(command)) == {'ok': True, 'write': False}
 
 
 @pytest.mark.parametrize('command', [
-    'system restart', 'auth clear', 'unknown list',
-    'monitor system --token fake', 'monitor system --bad x',
-    'monitor clients-online --page-size 501',
-    'routing stream five-tuple toggle 15',
-    'routing stream five-tuple toggle 15 --enabled maybe',
-    'routing stream five-tuple toggle 15 --enabled no --enabled yes',
+    'routing stream five-tuple create --name "电信DNS" --dst-addr "218.85.152.99,218.85.157.99" --dst-port "53" --protocol any --interface wan1 --priority 1 --comment "电信DNS分流"',
+    'routing stream five-tuple toggle 15 --enabled no --format json',
+    'routing stream five-tuple update 15 --dst-port "8080,8443"',
+    'routing stream five-tuple delete 15 --yes',
+    'network dhcp create --name Office --interface lan1 --addr-pool 192.168.1.100-192.168.1.200',
+    'network dns set --dns1 223.5.5.5 --dns2 119.29.29.29',
+    'objects ip delete 3',
+    'qos ip toggle 5 --enabled no',
+    'security acl create --name allow --action accept --protocol tcp --dst-port 80',
+    'users kick 12',
+    'system upgrade start',
+    'system backup restore --yes',
+    'vpn wireguard peer-create --name test',
+    'wireless blacklist create --name test',
+])
+def test_write_commands_require_preview(command):
+    """创建、更新、删除、启停、踢人等写操作统一归类为写操作，需预览确认。"""
+    assert S.check_command(shlex.split(command)) == {'ok': True, 'write': True}
+
+
+@pytest.mark.parametrize('command', [
+    'unknown list',
+    'auth status',
+    'auth set-token abc',
+    'auth clear',
+    'repl',
+    'completion bash',
+    'help',
+    'routing',
 ])
 def test_rejected_commands(command):
-    """未知路径、越界和危险覆盖参数一律拒绝。"""
+    """未知顶级命令、插件本地凭据命令与缺少子命令的命令一律拒绝。"""
     assert not S.check_command(shlex.split(command))['ok']
+
+
+def test_argument_limits():
+    """参数数量、长度或控制字符越界时拒绝执行。"""
+    assert not S.check_command(['monitor', 'system'] + ['x'] * 201)['ok']
+    assert not S.check_command(['monitor', 'system', 'x' * 4097])['ok']
+    assert not S.check_command(['monitor', 'system', 'a\x00b'])['ok']
 
 
 def test_write_preview():
     """写入正确分类且预览只能成功消费一次。"""
     args = shlex.split('routing stream five-tuple toggle 15 --enabled no')
+    assert S.check_command(args)['write']
+    store = S.PreviewStore()
+    key = store.create(args)
+    assert store.consume(key, args)[0]
+    assert not store.consume(key, args)[0]
+
+
+def test_five_tuple_create_preview():
+    """五元组创建先预览、再按同一参数一次性消费。"""
+    args = shlex.split(
+        'routing stream five-tuple create --name "电信DNS" --dst-addr 218.85.152.99 '
+        '--dst-port 53 --protocol any --interface wan1'
+    )
     assert S.check_command(args)['write']
     store = S.PreviewStore()
     key = store.create(args)

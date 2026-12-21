@@ -105,4 +105,4 @@ def test_plugin_action_reply_passes_notice_contract():
     assert {"notice_type", "template_vars"} <= keywords
     # plugin_version 需与 package.v3.json 同步
     package = json.loads((ROOT / "package.v3.json").read_text(encoding="utf-8"))["IkuaiAssistant"]
-    assert package["version"] == "2.1.7"
+    assert package["version"] == "2.1.8"
