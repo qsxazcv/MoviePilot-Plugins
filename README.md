@@ -21,8 +21,8 @@ https://github.com/qsxazcv/MoviePilot-Plugins
 | 插件更新管理 | `PluginAutoUpdate` | 工具 | `3.1.6` | 监测已安装插件，推送更新提醒，可配置自动更新。 |
 | 爱奇艺探索 | `IqiyiDiscover` | 探索 | `2.2.1` | 让 MoviePilot 探索支持爱奇艺视频的数据浏览。 |
 | 优酷探索 | `YoukuDiscover` | 探索 | `1.9.2` | 让 MoviePilot 探索支持优酷剧集、电影、动漫、综艺等分类浏览与筛选，支持真翻页取更多内容。 |
-| 微云Cookie助手 | `weiyuncookie` | 工具 | `1.2.8` | 扫码登录 QQ/微信微云，一键提取 Cookie，支持有效性检测、隐藏展示和同步到 OpenList。 |
-| ikuai-cli助手 | `IkuaiAssistant` | 工具 | `2.1.6` | iKuai 路由器命令行工具 — 在终端管理网络、用户、VPN、防火墙等。 |
+| 微云Cookie助手 | `weiyuncookie` | 工具 | `1.2.9` | 扫码登录 QQ/微信微云，一键提取 Cookie，支持有效性检测、隐藏展示和同步到 OpenList。 |
+| ikuai-cli助手 | `IkuaiAssistant` | 工具 | `2.1.7` | iKuai 路由器命令行工具 — 在终端管理网络、用户、VPN、防火墙等。 |
 | MediaWarp | `MediaWarp` | 工具 | `2.0.10` | Emby/Jellyfin/飞牛影视 中间件：优化 Strm 播放、自定义前端样式与客户端。基于 DDSRem 作者版本维护。 |
 | 旧落点联动清理 | `WrongIngestCleanup` | 工具 | `1.2.1` | MP 纠错重新整理后，自动删除错入库的旧 Emby 条目，联动 Muvyo 清理网盘/STRM 与整理记录。 |
 
@@ -68,6 +68,7 @@ https://github.com/qsxazcv/MoviePilot-Plugins
 - 支持 Cookie 有效性检测、复制和 OpenList 存储同步。
 - 主页面与配置页默认隐藏 Cookie 明文，降低误泄露风险。
 - 支持 Telegram / MoviePilot 通知辅助重新登录。
+- 通知适配宿主插件通知模板：声明 9 类通知类型与预览样本，可在「设置 → 通知 → 通知模板」为 `pluginMessage:weiyuncookie` 定制样式。
 - 浏览器启动优先复用 MoviePilot 容器内 `/moviepilot` 已存在的 Playwright 或 CloakBrowser 内核。
 - V3 适配：`plugins.v3` + `package.v3.json`，纯工具插件代码零改动代际迁移（Vue 联邦产物原样复用）。
 
@@ -79,6 +80,7 @@ https://github.com/qsxazcv/MoviePilot-Plugins
 - 提供 8 个斜杠命令（`/ikuai_system`、`/ikuai_online`、`/ikuai_dns`、`/ikuai_logs` 等）和 2 个 AI 工具（`ikuai_cli` / `ikuai_skill`）。
 - 默认按只读方式排查问题；修改路由、规则、用户和系统配置等写操作需在插件配置开启并二次确认。
 - 自带 17 个领域技能文档（monitor / network / routing / security / vpn / users 等）。
+- 远程命令回复适配宿主插件通知模板：声明 8 类命令通知类型与预览样本，可在「设置 → 通知 → 通知模板」为 `pluginMessage:IkuaiAssistant` 定制样式。
 - V3 适配：`plugins.v3` + `package.v3.json`，`get_api()` 端点带 `x-moviepilot-raw-response` 标记保持自定义响应格式。
 
 ### MediaWarp
@@ -151,6 +153,7 @@ https://github.com/qsxazcv/MoviePilot-Plugins
 - `1.0.0`：初始版本，接入优酷筛选页数据列表，支持剧集、电影、动漫、综艺、少儿、纪录片、人文、体育、游戏分类及地区、类型、年份、资费、状态、排序筛选。
 
 ### `weiyuncookie`
+- `1.2.9`：适配 MoviePilot 插件通知模板。① 声明 9 类通知类型与预览样本（扫码登录二维码、登录任务进行中、扫码登录结果、登录或提取失败、Cookie 检测结果、运行状态查询、Cookie 失效提醒、OpenList 同步成功/失败）；② 每处通知传入 `notice_type` 与模板变量，可在「设置 → 通知 → 通知模板」为 `pluginMessage:weiyuncookie` 定制标题、普通正文与富文本，未配置时保持原样发送。
 - `1.2.8`：详情页重排。①「近期结果」与「Cookie 管理」重复内容合并为统一的「运行记录」，同一信息只出现一次；② 二维码未生成时不再占 198px 空白，改为紧凑入口，并在左栏补充「启动扫码 → 扫码登录 → 自动保存」三步引导；③ 左右两栏强制并排等高，修复列被上游样式覆盖成 block 导致上下堆叠的问题；④ 状态值长文本单行省略，悬停可看全文，避免撑歪卡片；⑤ 启动扫码与复制 Cookie 提到顶部状态条，主次按钮分级；⑥ 页面底部补充随状态变化的操作提示。
 - `1.2.7`：前端改为正规 Vite 工程——仓库补齐 Vue 源码（`src/components/Config.vue`、`Page.vue` 与样式文件）、`vite.config.js`、`package.json`，`dist` 由 `npm run build` 构建产出，不再手工修改编译产物。构建产物结构与暴露项（`./Config`、`./Page`）保持不变，CSS 不含 Vuetify 全局样式污染。界面行为与 1.2.6 一致。详见 `plugins.v3/weiyuncookie/FRONTEND.md`。
 - `1.2.6`：设置页改为两段式布局。① 顶部新增常驻操作栏：启用插件、保存后立即运行一次、保存设置三个高频动作直接可见，不用再展开分区查找；②「常用设置」不再作为折叠分区，避免高频项藏在折叠区里；③ 状态卡改成人话：检测周期显示「每 6 小时」而非 cron 原文，Cookie 卡同时体现数量与是否可能失效；④ 保存后给出「正在保存 / 已提交」的即时反馈；⑤ 分区之间补分隔线，长页面更易定位。
@@ -171,6 +174,7 @@ https://github.com/qsxazcv/MoviePilot-Plugins
 
 ### `IkuaiAssistant`
 
+- `2.1.7`：适配 MoviePilot 插件通知模板。① 声明 8 类远程命令回复通知类型与预览样本（系统状态、在线设备、DNS 配置、系统日志、谁在占网、分流规则、单设备诊断、综合诊断）；② 远程命令回复传入 `notice_type` 与 `action` / `action_label` / `command` / `target` 等模板变量，可在「设置 → 通知 → 通知模板」为 `pluginMessage:IkuaiAssistant` 定制样式，未配置时保持原样发送。
 - `2.1.6`：界面优化（Vuetify JSON 表单，不涉及业务逻辑）。① 设置页新增「基本设置」「爱快连接」分组标题，三个开关改为带说明的开关卡片，地址与 Token 补充字段提示；② 详情页四张状态卡增加图标，便于扫读；③ Agent Skill 领域数改为读取 `agent_guide` 实际文件数，不再写死；④ 能力标签改用 flex 换行容器，移除手写 `ma-1` 边距；⑤ 合并详情页两段重复的提示说明。
 - `2.1.5`：修复阶段 3 结构拆分后遗漏 `PreviewStore` 导入导致插件无法加载的问题；完成 CLI、格式化器、API 和 Agent 入口拆分。
 

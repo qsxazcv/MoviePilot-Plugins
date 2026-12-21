@@ -14,6 +14,7 @@
 - **定时检测**：按 Cron 定期检查 Cookie 有效性，失效时推送通知提醒重新登录。
 - **OpenList 同步**：支持扫码成功后自动同步、失效重登后同步，或手动同步到指定存储。
 - **通知合并**：一次登录只推送一条结果摘要（含 Cookie 数量与同步状态），失败时单独告警。
+- **通知模板**：适配 MoviePilot 插件通知模板，声明 9 类通知类型与预览样本，可在「设置 → 通知 → 通知模板」为 `pluginMessage:weiyuncookie` 定制样式。
 - **远程命令**：支持 Telegram 等渠道通过命令触发登录、查询状态和立即检测。
 - **前端可构建**：前端为 Vue 联邦组件，源码在 `src/`，构建方式见 [FRONTEND.md](./FRONTEND.md)。
 
@@ -52,11 +53,18 @@
 - 手动触发或设置页触发的 OpenList 同步，仍会**单独推送**「微云 Cookie 已同步到 OpenList」
 - 只有登录流程内的自动同步会并入登录摘要，不重复推送
 
+所有通知都会传入 `notice_type` 与模板变量（如 `login_type`、`cookie_count`、`openlist_state`、`valid`、`storage_id` 等）；未配置插件通知模板时按上方文案原样发送。
+
 ## OpenList 同步
 
 填写 OpenList 地址、管理员 Token 和目标存储 ID 后，可在扫码成功后自动将最新 Cookie 写入 OpenList 存储配置，也可在 Cookie 失效后重新登录成功时自动同步。
 
 ## 版本说明
+
+### v1.2.9
+
+- 适配 MoviePilot 插件通知模板：声明 9 类通知类型与预览样本，通知传入 `notice_type` 与模板变量。
+- 可在「设置 → 通知 → 通知模板」为 `pluginMessage:weiyuncookie` 定制标题、普通正文与富文本；未配置时保持原样。
 
 ### v1.2.8
 

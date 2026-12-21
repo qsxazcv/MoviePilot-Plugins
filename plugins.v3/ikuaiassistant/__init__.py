@@ -15,8 +15,9 @@ from app.agent.tools.tags import ToolTag
 from app.sdk.events import Event, eventmanager
 from app.sdk.plugins import PluginManager
 from app.sdk.logging import logger
+from app.sdk.notification import PluginNotificationSample, PluginNotificationType
 from app.plugins import _PluginBase
-from app.schemas.types import EventType
+from app.schemas.types import EventType, MessageType
 
 from .ikuai_client import IkuaiClient, extract_items, find_client, mask_secret, normalize_page_limit, summarize_rule
 from .formatters import format_bytes, format_rate, format_kib, max_percent, pick_value, pick_number, find_first
@@ -26,13 +27,117 @@ from .cli_runner import execute_with_runner, parse_command
 from .agent_tool_handlers import resolve_plugin, run_cli_plugin, run_skill_plugin, run_cli_tool, run_skill_tool, serialize_result
 from .safety import PreviewStore
 
+_ACTION_COMMANDS: Dict[str, str] = {
+    "ikuai_system": "monitor system / monitor interfaces / monitor clients-online --page-size 200",
+    "ikuai_online": "monitor clients-online --page-size 200",
+    "ikuai_dns": "network dns get",
+    "ikuai_logs": "log system list --human-time --page-size 20 --order desc --order-by id",
+    "ikuai_who_busy": "monitor clients-online --page-size 200",
+    "ikuai_routes": "routing stream five-tuple list --page-size 50 / routing stream load-balance list --page-size 50",
+    "ikuai_device": "monitor clients-online --page-size 200 / monitor traffic-load / monitor client-protocols",
+    "ikuai_diag": "monitor clients-online --page-size 200 / monitor traffic-load / monitor client-protocols",
+}
+
+_NOTICE_SPECS: List[Tuple[str, str, str, str, str, Dict[str, Any]]] = [
+    (
+        "ikuai_system",
+        "系统状态",
+        "远程 /ikuai_system 命令返回爱快系统、接口与在线终端摘要时发送",
+        "ikuai-cli 系统状态",
+        "CPU 使用率：12.5%\n内存使用率：38.2%\n运行时间：3 天 2 小时\n在线终端：18 台\nWAN1：已连接",
+        {"action": "ikuai_system", "action_label": "ikuai-cli 系统状态"},
+    ),
+    (
+        "ikuai_online",
+        "在线设备",
+        "远程 /ikuai_online 命令返回在线终端列表时发送",
+        "ikuai-cli 在线设备",
+        "执行命令：monitor clients-online --page-size 200\n执行结果：成功\n\n192.168.5.14｜示例终端｜38.2 MB",
+        {"action": "ikuai_online", "action_label": "ikuai-cli 在线设备"},
+    ),
+    (
+        "ikuai_dns",
+        "DNS 配置",
+        "远程 /ikuai_dns 命令返回 DNS 配置时发送",
+        "ikuai-cli DNS 配置",
+        "执行命令：network dns get\n执行结果：成功\n\n启用：是\n首选 DNS：223.5.5.5\n备用 DNS：119.29.29.29",
+        {"action": "ikuai_dns", "action_label": "ikuai-cli DNS 配置"},
+    ),
+    (
+        "ikuai_logs",
+        "系统日志",
+        "远程 /ikuai_logs 命令返回最近系统日志时发送",
+        "ikuai-cli 系统日志",
+        "最近 20 条系统日志（按时间倒序）\n2026-12-21 10:00:00｜system｜路由器启动完成",
+        {"action": "ikuai_logs", "action_label": "ikuai-cli 系统日志"},
+    ),
+    (
+        "ikuai_who_busy",
+        "谁在占网",
+        "远程 /ikuai_who_busy 命令返回高流量终端与连接数时发送",
+        "ikuai-cli 谁在占网",
+        "当前在线终端 18 台\n192.168.5.14｜示例终端｜下载 12.3 MB/s｜连接 46",
+        {"action": "ikuai_who_busy", "action_label": "ikuai-cli 谁在占网"},
+    ),
+    (
+        "ikuai_routes",
+        "分流规则",
+        "远程 /ikuai_routes 命令返回分流与负载均衡规则摘要时发送",
+        "ikuai-cli 分流规则",
+        "五元组分流\n1｜示例规则｜WAN1｜启用\n\n负载均衡\n2｜示例线路｜WAN2｜启用",
+        {"action": "ikuai_routes", "action_label": "ikuai-cli 分流规则"},
+    ),
+    (
+        "ikuai_device",
+        "单设备诊断",
+        "远程 /ikuai_device <IP> 命令返回单设备流量与协议分布时发送",
+        "ikuai-cli 单设备诊断",
+        "设备：示例终端\nIP：192.168.5.14\nMAC：AA:BB:CC:DD:EE:FF\n状态：无线｜5G｜下载 2.1 MB/s\n\n"
+        "5 分钟流量\n↑0.1 MB/s ↓2.4 MB/s｜连接 12\n\n协议分布\n加密流量｜8.4 MB",
+        {"action": "ikuai_device", "action_label": "ikuai-cli 单设备诊断", "target": "192.168.5.14"},
+    ),
+    (
+        "ikuai_diag",
+        "综合诊断",
+        "远程 /ikuai_diag <IP> 命令返回单设备诊断与结论建议时发送",
+        "ikuai-cli 综合诊断",
+        "设备：示例终端\nIP：192.168.5.14\nMAC：AA:BB:CC:DD:EE:FF\n状态：无线｜5G｜下载 2.1 MB/s\n\n"
+        "5 分钟流量\n↑0.1 MB/s ↓2.4 MB/s｜连接 12\n\n协议分布\n加密流量｜8.4 MB\n\n"
+        "诊断结论\n当前实时流量较高。\n若仍卡顿，下一步建议检查 DNS、出口线路和目标应用协议。",
+        {"action": "ikuai_diag", "action_label": "ikuai-cli 综合诊断", "target": "192.168.5.14"},
+    ),
+]
+
+
+def _build_notification_types() -> List[PluginNotificationType]:
+    """声明 ikuai-cli 助手全部命令回复通知类型与固定预览样本（纯静态声明）。"""
+    result: List[PluginNotificationType] = []
+    for notice_type, name, description, sample_title, sample_text, variables in _NOTICE_SPECS:
+        result.append(
+            PluginNotificationType(
+                type=notice_type,
+                name=name,
+                description=description,
+                sample=PluginNotificationSample(
+                    title=sample_title,
+                    text=sample_text,
+                    variables={
+                        "command": _ACTION_COMMANDS.get(notice_type, ""),
+                        **variables,
+                    },
+                ),
+            )
+        )
+    return result
+
+
 class IkuaiAssistant(_PluginBase):
     """ikuai-cli助手插件。"""
 
     plugin_name = "ikuai-cli助手"
     plugin_desc = "iKuai 路由器命令行工具 — 在终端管理网络、用户、VPN、防火墙等。"
     plugin_icon = "https://www.ikuai8.com/favicon.ico"
-    plugin_version = "2.1.6"
+    plugin_version = "2.1.7"
     plugin_label = "网络,诊断,爱快"
     plugin_author = "qsxazcv"
     author_url = "https://github.com/qsxazcv/MoviePilot-Plugins"
@@ -89,6 +194,10 @@ class IkuaiAssistant(_PluginBase):
     def get_state(self) -> bool:
         """返回插件启用状态。"""
         return self._enabled
+
+    def get_notification_types(self) -> List[PluginNotificationType]:
+        """返回本插件声明的远程命令回复通知类型与预览样本。"""
+        return _build_notification_types()
 
     @staticmethod
     def get_command() -> List[Dict[str, Any]]:
@@ -722,11 +831,22 @@ class IkuaiAssistant(_PluginBase):
             text = self.__handle_device_diagnostics(event_data.get("arg_str"))
         else:
             text = self.__handle_device_diagnostics(event_data.get("arg_str"), diag=True)
+        template_vars: Dict[str, Any] = {
+            "action": action,
+            "action_label": title,
+            "command": _ACTION_COMMANDS.get(action, ""),
+        }
+        target = str(event_data.get("arg_str") or "").strip()
+        if target and action in ("ikuai_device", "ikuai_diag"):
+            template_vars["target"] = target.split()[0]
         self.post_message(
+            mtype=MessageType.Plugin,
             channel=event_data.get("channel"),
             userid=event_data.get("user"),
             title=title,
             text=text,
+            notice_type=action,
+            template_vars=template_vars,
         )
 
     @staticmethod

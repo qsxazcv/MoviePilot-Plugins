@@ -24,6 +24,7 @@ from fastapi import Body, Response
 from app.sdk.config import settings
 from app.sdk.events import Event, eventmanager
 from app.sdk.logging import logger
+from app.sdk.notification import PluginNotificationSample, PluginNotificationType
 from app.plugins import _PluginBase
 from app.schemas.types import EventType, NotificationType
 
@@ -49,12 +50,138 @@ except Exception:  # pragma: no cover
     cloak_launch_context = None
 
 
+_NOTICE_SPECS: List[Tuple[str, str, str, str, str, Dict[str, Any]]] = [
+    (
+        "login_qrcode",
+        "扫码登录二维码",
+        "后台生成微云登录二维码并推送扫码提醒时发送",
+        "微云扫码登录",
+        "请使用QQ扫码登录扫描下方二维码完成登录。登录成功后插件会自动保存 Cookie，并按配置同步到 OpenList。",
+        {
+            "source": "command",
+            "login_type": "qq",
+            "login_type_name": "QQ扫码登录",
+            "image_url": "https://example.com/weiyun-qrcode.png",
+        },
+    ),
+    (
+        "login_busy",
+        "登录任务进行中",
+        "远程命令触发登录时已有扫码任务在运行的提示",
+        "微云登录任务正在运行",
+        "已有微云扫码登录任务在运行，请稍后等待二维码或登录结果。",
+        {"source": "command"},
+    ),
+    (
+        "login_summary",
+        "扫码登录结果",
+        "扫码登录成功并提取 Cookie 后发送的合并摘要（含 OpenList 同步状态）",
+        "微云 Cookie 已更新",
+        "已通过QQ扫码登录完成登录，提取并保存微云 Cookie，共 12 项。\n已同步 OpenList 存储 12345",
+        {
+            "login_type": "qq",
+            "login_type_name": "QQ扫码登录",
+            "cookie_count": 12,
+            "openlist_state": "ok",
+            "openlist_detail": "已同步 OpenList 存储 12345",
+        },
+    ),
+    (
+        "login_failed",
+        "登录或提取失败",
+        "扫码等待超时、页面流程异常或未提取到 Cookie 时发送",
+        "微云 Cookie 提取失败",
+        "QQ扫码登录流程失败：等待扫码登录超时，未检测到有效微云登录 Cookie",
+        {
+            "source": "command",
+            "login_type": "qq",
+            "login_type_name": "QQ扫码登录",
+            "error": "等待扫码登录超时，未检测到有效微云登录 Cookie",
+        },
+    ),
+    (
+        "cookie_check",
+        "Cookie 检测结果",
+        "远程 /weiyun_check 命令返回检测结果时发送",
+        "微云 Cookie 有效",
+        "Cookie 有效，微云页面响应正常（HTTP 200）",
+        {
+            "valid": True,
+            "status": "valid",
+            "detail": "Cookie 有效，微云页面响应正常（HTTP 200）",
+        },
+    ),
+    (
+        "cookie_status",
+        "运行状态查询",
+        "远程 /weiyun_status 命令返回当前运行状态时发送",
+        "微云 Cookie 状态",
+        "运行状态：空闲\n登录方式：QQ\nCookie 状态：已保存\nCookie 数量：12\n"
+        "上次登录：2026-12-21 10:00:00\n上次检测：2026-12-21 10:05:00\n"
+        "检测结果：Cookie 有效\nOpenList 同步：未执行",
+        {
+            "running": False,
+            "login_type": "qq",
+            "login_type_name": "QQ",
+            "has_cookie": True,
+            "cookie_count": 12,
+            "last_run": "2026-12-21 10:00:00",
+            "last_check": "2026-12-21 10:05:00",
+            "last_check_status": "Cookie 有效",
+            "openlist_sync_status": "未执行",
+        },
+    ),
+    (
+        "cookie_invalid",
+        "Cookie 失效提醒",
+        "定时检测发现微云 Cookie 失效或被拦截时发送（同一次失效只提醒一次）",
+        "微云 Cookie 已失效",
+        "检测到微云 Cookie 可能已失效。你可以在机器人里发送 /weiyun_login 重新扫码登录。\n"
+        "原因：微云页面提示需要重新登录",
+        {"reason": "微云页面提示需要重新登录"},
+    ),
+    (
+        "openlist_sync_success",
+        "OpenList 同步成功",
+        "未合并进登录摘要的 OpenList 同步成功时发送",
+        "微云 Cookie 已同步到 OpenList",
+        "已将最新微云 Cookie 写入 OpenList 存储 12345。",
+        {"storage_id": "12345", "source": "manual"},
+    ),
+    (
+        "openlist_sync_failed",
+        "OpenList 同步失败",
+        "同步 OpenList 存储抛出异常时单独发送的告警",
+        "微云 Cookie 同步 OpenList 失败",
+        "同步到 OpenList 存储 12345 失败：连接超时",
+        {"storage_id": "12345", "source": "login_success", "error": "连接超时"},
+    ),
+]
+
+
+def _build_notification_types() -> List[PluginNotificationType]:
+    """声明微云 Cookie 助手全部通知类型与固定预览样本（纯静态，不访问配置或外部服务）。"""
+    return [
+        PluginNotificationType(
+            type=notice_type,
+            name=name,
+            description=description,
+            sample=PluginNotificationSample(
+                title=sample_title,
+                text=sample_text,
+                variables=dict(variables),
+            ),
+        )
+        for notice_type, name, description, sample_title, sample_text, variables in _NOTICE_SPECS
+    ]
+
+
 class weiyuncookie(_PluginBase):
     """微云 Cookie 助手，负责扫码登录、Cookie 检测和 OpenList 同步。"""
     plugin_name = "微云Cookie助手"
     plugin_desc = "扫码登录 QQ/微信微云，一键提取 Cookie，支持有效性检测、隐藏展示和同步到 OpenList。"
     plugin_icon = "https://raw.githubusercontent.com/qsxazcv/MoviePilot-Plugins/main/icons/weiyuncookie.png"
-    plugin_version = "1.2.8"
+    plugin_version = "1.2.9"
     plugin_author = "qsxazcv"
     author_url = "https://github.com/qsxazcv/MoviePilot-Plugins"
     plugin_config_prefix = "weiyuncookie_"
@@ -213,6 +340,10 @@ class weiyuncookie(_PluginBase):
                 self.__update_config()
         return []
 
+    def get_notification_types(self) -> List[PluginNotificationType]:
+        """返回本插件声明的通知类型与预览样本，供宿主通知模板设置页使用。"""
+        return _build_notification_types()
+
     def get_api(self) -> List[Dict[str, Any]]:
         """返回微云 Cookie 助手的 API 路由定义。"""
         return [
@@ -365,6 +496,8 @@ class weiyuncookie(_PluginBase):
                     title="微云登录任务正在运行",
                     text="已有微云扫码登录任务在运行，请稍后等待二维码或登录结果。",
                     enabled=self._notify_login_result,
+                    notice_type="login_busy",
+                    template_vars={"source": "command"},
                 )
         elif action == "weiyun_status":
             logger.info("微云 Cookie 助手收到远程命令：/weiyun_status")
@@ -383,6 +516,18 @@ class weiyuncookie(_PluginBase):
                 title="微云 Cookie 状态",
                 text="\n".join(status_lines),
                 enabled=True,
+                notice_type="cookie_status",
+                template_vars={
+                    "running": bool(self._login_running),
+                    "login_type": str(self._login_type or ""),
+                    "login_type_name": "微信" if self._login_type == "wechat" else "QQ",
+                    "has_cookie": bool(cookie),
+                    "cookie_count": int(self._last_cookie_count or 0),
+                    "last_run": str(self._last_run or ""),
+                    "last_check": str(self._last_check or ""),
+                    "last_check_status": str(self._last_check_status or ""),
+                    "openlist_sync_status": str(self._last_openlist_sync_status or ""),
+                },
             )
         elif action == "weiyun_check":
             logger.info("微云 Cookie 助手收到远程命令：/weiyun_check")
@@ -393,6 +538,12 @@ class weiyuncookie(_PluginBase):
                 title=f"微云 Cookie {'有效' if valid else '失效'}",
                 text=message,
                 enabled=True,
+                notice_type="cookie_check",
+                template_vars={
+                    "valid": bool(valid),
+                    "status": str(result.get("status") or ""),
+                    "detail": str(message),
+                },
             )
 
     def __api_start_login(self) -> Dict[str, Any]:
@@ -542,6 +693,11 @@ class weiyuncookie(_PluginBase):
                     title="微云 Cookie 已同步到 OpenList",
                     text=f"已将最新微云 Cookie 写入 OpenList 存储 {self._openlist_storage_id}。",
                     enabled=self._notify_openlist_result,
+                    notice_type="openlist_sync_success",
+                    template_vars={
+                        "storage_id": str(self._openlist_storage_id or ""),
+                        "source": str(source or ""),
+                    },
                 )
             else:
                 logger.info("微云 Cookie 助手 OpenList 同步结果已合并进登录摘要通知，跳过单独推送")
@@ -555,6 +711,12 @@ class weiyuncookie(_PluginBase):
                 title="微云 Cookie 同步 OpenList 失败",
                 text=f"同步到 OpenList 存储 {self._openlist_storage_id} 失败：{err}",
                 enabled=self._notify_openlist_result,
+                notice_type="openlist_sync_failed",
+                template_vars={
+                    "storage_id": str(self._openlist_storage_id or ""),
+                    "source": str(source or ""),
+                    "error": str(err),
+                },
             )
             self.__update_config()
             return {"success": False, "message": self._last_openlist_sync_status}
@@ -644,7 +806,9 @@ class weiyuncookie(_PluginBase):
             enabled: bool = True,
             image: Optional[str] = None,
             link: Optional[str] = None,
-            file_path: Optional[str] = None) -> None:
+            file_path: Optional[str] = None,
+            notice_type: Optional[str] = None,
+            template_vars: Optional[Dict[str, Any]] = None) -> None:
         if not self._notify_enabled or not enabled:
             return
         try:
@@ -655,6 +819,8 @@ class weiyuncookie(_PluginBase):
                 image=image,
                 link=link,
                 file_path=file_path,
+                notice_type=notice_type,
+                template_vars=template_vars,
             )
             logger.info("微云 Cookie 助手已发送 MP 通知：%s", title)
         except Exception as err:
@@ -676,6 +842,13 @@ class weiyuncookie(_PluginBase):
             image=image_url or None,
             link=image_url or None,
             file_path=qrcode_file,
+            notice_type="login_qrcode",
+            template_vars={
+                "source": str(source or ""),
+                "login_type": str(login_type or ""),
+                "login_type_name": self.__login_type_title(login_type),
+                "image_url": str(image_url or ""),
+            },
         )
 
     def __save_qrcode_tempfile(self, qrcode: str) -> Optional[str]:
@@ -733,6 +906,8 @@ class weiyuncookie(_PluginBase):
             title="微云 Cookie 已失效",
             text=f"检测到微云 Cookie 可能已失效。你可以在机器人里发送 /weiyun_login 重新扫码登录。\n原因：{reason}",
             enabled=self._check_notify,
+            notice_type="cookie_invalid",
+            template_vars={"reason": str(reason or "")},
         )
         self.save_data("cookie_invalid_notified", True)
 
@@ -874,6 +1049,14 @@ class weiyuncookie(_PluginBase):
                 title=self.__login_summary_title(openlist_state),
                 text=self.__login_summary_text(len(extracted), openlist_detail),
                 enabled=self._notify_login_result,
+                notice_type="login_summary",
+                template_vars={
+                    "login_type": str(login_type or ""),
+                    "login_type_name": self.__login_type_title(login_type),
+                    "cookie_count": len(extracted),
+                    "openlist_state": str(openlist_state or "none"),
+                    "openlist_detail": str(openlist_detail or ""),
+                },
             )
         except Exception as err:
             self._last_status = f"Cookie 提取失败：{err}"
@@ -882,6 +1065,13 @@ class weiyuncookie(_PluginBase):
                 title="微云 Cookie 提取失败",
                 text=f"{self.__login_type_title(login_type)}流程失败：{err}",
                 enabled=self._notify_login_result,
+                notice_type="login_failed",
+                template_vars={
+                    "source": str(source or ""),
+                    "login_type": str(login_type or ""),
+                    "login_type_name": self.__login_type_title(login_type),
+                    "error": str(err),
+                },
             )
         finally:
             try:
