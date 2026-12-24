@@ -313,7 +313,7 @@ class YoukuDiscover(_PluginBase):
         "https://img.alicdn.com/imgextra/i2/O1CN01BeAcgL1ywY0G5nSn8_"
         "!!6000000006643-2-tps-195-195.png"
     )
-    plugin_version = "1.9.2"
+    plugin_version = "1.9.3"
     plugin_author = "qsxazcv"
     plugin_config_prefix = "youkudiscover_"
     plugin_order = 98
@@ -950,7 +950,7 @@ class YoukuDiscover(_PluginBase):
         cache: bool = True,
         **kwargs: Any,
     ) -> Any:
-        """通过优酷节目 ID 识别媒体信息。"""
+        """通过优酷节目 ID 识别媒体信息，返回并保留 TMDB 主身份。"""
         if str(media_source or "").lower() not in {"youku", "youkudiscover"} or not media_id:
             return None
         cached = self._get_identity(str(media_id))
@@ -977,8 +977,11 @@ class YoukuDiscover(_PluginBase):
         )
         if not mediainfo:
             return None
-        mediainfo.media_source = MediaSource("youku")
-        mediainfo.media_id = str(media_id)
+        # 保留 TMDB 主身份，不改写成 youku:<节目ID>：站点种子识别结果是 themoviedb:<id>，
+        # 订阅匹配要求候选与订阅目标身份一致，改写成 youku 会让 RSS/订阅搜索的候选在
+        # 候选索引阶段被静默过滤，订阅永远下不到资源。优酷节目 ID 与标题的对应关系已由
+        # _remember_identity 记录，跨源查询与下载提交需要 youku -> TMDB 投影时仍由
+        # media_recognize_convert 事件按需提供。
         if detail.get("poster") and not mediainfo.poster_path:
             mediainfo.poster_path = detail["poster"]
         return mediainfo
@@ -993,7 +996,7 @@ class YoukuDiscover(_PluginBase):
         cache: bool = True,
         **kwargs: Any,
     ) -> Any:
-        """异步通过优酷节目 ID 识别媒体信息。"""
+        """异步通过优酷节目 ID 识别媒体信息，返回并保留 TMDB 主身份。"""
         if str(media_source or "").lower() not in {"youku", "youkudiscover"} or not media_id:
             return None
         cached = self._get_identity(str(media_id))
@@ -1020,8 +1023,11 @@ class YoukuDiscover(_PluginBase):
         )
         if not mediainfo:
             return None
-        mediainfo.media_source = MediaSource("youku")
-        mediainfo.media_id = str(media_id)
+        # 保留 TMDB 主身份，不改写成 youku:<节目ID>：站点种子识别结果是 themoviedb:<id>，
+        # 订阅匹配要求候选与订阅目标身份一致，改写成 youku 会让 RSS/订阅搜索的候选在
+        # 候选索引阶段被静默过滤，订阅永远下不到资源。优酷节目 ID 与标题的对应关系已由
+        # _remember_identity 记录，跨源查询与下载提交需要 youku -> TMDB 投影时仍由
+        # media_recognize_convert 事件按需提供。
         if detail.get("poster") and not mediainfo.poster_path:
             mediainfo.poster_path = detail["poster"]
         return mediainfo
