@@ -20,7 +20,7 @@ https://github.com/qsxazcv/MoviePilot-Plugins
 | --- | --- | --- | --- | --- |
 | 插件更新管理 | `PluginAutoUpdate` | 工具 | `3.1.6` | 监测已安装插件，推送更新提醒，可配置自动更新。 |
 | 爱奇艺探索 | `IqiyiDiscover` | 探索 | `2.2.1` | 让 MoviePilot 探索支持爱奇艺视频的数据浏览。 |
-| 优酷探索 | `YoukuDiscover` | 探索 | `1.9.2` | 让 MoviePilot 探索支持优酷剧集、电影、动漫、综艺等分类浏览与筛选，支持真翻页取更多内容。 |
+| 优酷探索 | `YoukuDiscover` | 探索 | `1.9.3` | 让 MoviePilot 探索支持优酷剧集、电影、动漫、综艺等分类浏览与筛选，支持真翻页取更多内容。 |
 | 微云Cookie助手 | `weiyuncookie` | 工具 | `1.2.12` | 扫码登录 QQ/微信微云，一键提取 Cookie，支持有效性检测、隐藏展示和同步到 OpenList。 |
 | ikuai-cli助手 | `IkuaiAssistant` | 工具 | `2.1.8` | iKuai 路由器命令行工具 — 在终端管理网络、用户、VPN、防火墙等。 |
 | MediaWarp | `MediaWarp` | 工具 | `2.0.10` | Emby/Jellyfin/飞牛影视 中间件：优化 Strm 播放、自定义前端样式与客户端。基于 DDSRem 作者版本维护。 |
@@ -57,7 +57,7 @@ https://github.com/qsxazcv/MoviePilot-Plugins
 - 让 MoviePilot 探索支持优酷剧集、电影、动漫、综艺等分类浏览与筛选。
 - 覆盖全部、电视剧、电影、综艺、动漫、少儿、纪录片、人文、体育、游戏等分类，筛选条与优酷 App 对齐。
 - 支持真正的 pageNo 翻页：首屏用 `nodeKey=ALL_ALL`，后续页用 `nodeKey=ALL` 并携带网页端 session，自动跨过运营位稀疏页并做 id 去重。
-- 识别身份走插件来源 `youku`（`media_source` / `media_id`），并支持订阅跨源转换（`MediaRecognizeConvert`）：探索页卡片的订阅红心、订阅查询与订阅搜索都能复用 TMDB 主身份。
+- 识别结果保留 TMDB 主身份（`themoviedb` / TMDB 媒体 ID），与站点种子识别口径一致；优酷节目 ID 与标题的映射保留在插件身份缓存，探索页卡片的订阅红心与跨源查询仍由 `MediaRecognizeConvert` 事件提供 youku → TMDB 投影。
 - V3 适配：`plugins.v3` + `package.v3.json`（`system_version >=3.0.0`）。
 
 ### 微云Cookie助手
@@ -146,6 +146,7 @@ https://github.com/qsxazcv/MoviePilot-Plugins
 
 ### `YoukuDiscover`
 
+- `1.9.3`：识别结果不再改写为插件来源 `youku` 身份，保留 TMDB 主身份。此前优酷来源订阅落库为 `youku:<节目ID>`，与站点种子识别结果 `themoviedb:<tmdb_id>` 不一致，会在订阅候选索引阶段被静默过滤，导致 RSS 与订阅搜索都匹配不到资源；改为保留 TMDB 身份后两种身份自然对齐，已有老订阅重新识别时也会返回 TMDB 身份。优酷节目 ID 映射仍保存在身份缓存，跨源转换继续由 `MediaRecognizeConvert` 提供。
 - `1.9.2`：仓库发布校验修复，功能与 1.9.1 一致。插件作者署名统一为 `qsxazcv`，并补齐 `plugins.v3/youkudiscover/pyproject.toml`，满足插件仓库静态校验要求。
 - `1.9.1`：补上订阅跨源身份转换（`MediaRecognizeConvert`）。宿主的跨源投影规则不含优酷，此前探索页卡片的订阅红心始终判定为未订阅；现在插件按身份缓存中的节目名回填 TMDB 主身份，红心可以正确点亮，订阅查询与订阅搜索也能复用 TMDB 身份。同时把频道类型写入节目身份缓存，减少无类型识别的偏差。
 - `1.9.0`：翻页改为真正的 pageNo 翻页。首屏仍用 `nodeKey=ALL_ALL`，从第 2 页起改用 `nodeKey=ALL` 并携带网页端埋点 session（其中 `category` 必须与当前分类一致，缺这个字段接口会返回 0 条）。保留 id 去重与连续空页兜底，并自动跨过第 4～8 页只给几条运营位的稀疏页。
